@@ -1,0 +1,380 @@
+package com.l0gic0l.materialaudiobook.play
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
+import android.os.SystemClock
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player as Media3Player
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Bookmark
+import com.l0gic0l.materialaudiobook.data.Library
+import com.l0gic0l.materialaudiobook.data.Spot
+import java.io.File
+import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/** What is going on. [playing] means it should be playing, also while it still loads. */
+data class Now(val book: String? = null, val track: Int = 0, val playing: Boolean = false, val loading: Boolean = false, val speed: Float = 1f)
+
+/** When to stop: after some time, or at the end of the chapter when [left] is null. */
+data class Sleep(val left: Long?, val whole: Long)
+
+/**
+ * The one player of the app. It remembers where the person is in every book, counts what they listen to and stops when
+ * they fall asleep. All of it runs on the main thread.
+ */
+class Player(private val context: Context, private val library: Library, client: OkHttpClient, private val scope: CoroutineScope) {
+    private val state = MutableStateFlow(Now())
+    val now: StateFlow<Now> = state.asStateFlow()
+
+    private val sleeping = MutableStateFlow<Sleep?>(null)
+    val sleep: StateFlow<Sleep?> = sleeping.asStateFlow()
+
+    private val telling = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** What the person has to know. */
+    val messages = telling.asSharedFlow()
+
+    /** Called with a book whenever its place is worth telling others: every minute, on a pause and at its end. */
+    var onRest: (Book) -> Unit = {}
+
+    /** Where the person was before the last jump, to go back to. */
+    private val left = MutableStateFlow<Spot?>(null)
+    val leftAt: StateFlow<Spot?> = left.asStateFlow()
+
+    private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(400L shl 20), StandaloneDatabaseProvider(context)) }
+
+    val exo: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                // Files of the phone go past the cache, which only keeps what came over the network.
+                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(OkHttpDataSource.Factory(client)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
+                DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
+            ),
+        )
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 5 * 60_000, 1_500, 3_000).build())
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    private var loudness: LoudnessEnhancer? = null
+    private var ticking: Job? = null
+    private var pausedAt = 0L
+    /** What was loaded into the player, as it can change in the library meanwhile. */
+    private var loaded: Book? = null
+
+    val book: Book? get() = library.now.book(state.value.book)
+    val spot: Spot get() = Spot(exo.currentMediaItemIndex, exo.currentPosition.coerceAtLeast(0))
+
+    init {
+        exo.addListener(object : Media3Player.Listener {
+            override fun onEvents(player: Media3Player, events: Media3Player.Events) {
+                state.update { it.copy(track = exo.currentMediaItemIndex, playing = exo.playWhenReady && exo.playbackState != Media3Player.STATE_ENDED && exo.playerError == null, loading = exo.playbackState == Media3Player.STATE_BUFFERING, speed = exo.playbackParameters.speed) }
+            }
+
+            override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
+                if (play) {
+                    val away = SystemClock.elapsedRealtime() - pausedAt
+                    if (pausedAt > 0 && library.now.prefs.smartRewind) rewindFor(away)?.let { exo.seekTo((exo.currentPosition - it).coerceAtLeast(0)) }
+                    pausedAt = 0
+                } else {
+                    pausedAt = SystemClock.elapsedRealtime()
+                    keep()
+                    library.flush()
+                    book?.let(onRest)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) = if (isPlaying) tick() else { ticking?.cancel(); keep() }
+
+            override fun onPlaybackStateChanged(s: Int) { if (s == Media3Player.STATE_ENDED && exo.mediaItemCount > 0) finished() }
+
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) keep()
+            }
+
+            override fun onAudioSessionIdChanged(id: Int) = boost()
+
+            override fun onPlayerError(error: PlaybackException) {
+                val book = book
+                val gone = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+                val words = when {
+                    error.errorCode in 2000..2999 && gone -> "The file of this part is gone."
+                    error.errorCode in 2000..2999 && book?.onDevice != true -> "Can't reach the audio. Check your connection, or download the book."
+                    error.errorCode in 2000..2999 -> "The file could not be read."
+                    else -> "This phone can't play that file."
+                }
+                telling.tryEmit(words)
+            }
+        })
+        scope.launch {
+            library.state.map { it.prefs }.distinctUntilChanged().collect {
+                exo.skipSilenceEnabled = it.skipSilence
+                boost()
+                applySpeed()
+            }
+        }
+    }
+
+    private fun boost() {
+        val db = library.now.prefs.boost * 3
+        runCatching {
+            loudness?.release()
+            loudness = null
+            if (db > 0 && exo.audioSessionId != C.AUDIO_SESSION_ID_UNSET) loudness = LoudnessEnhancer(exo.audioSessionId).apply { setTargetGain(db * 100); enabled = true }
+        }
+    }
+
+    private fun applySpeed() {
+        val speed = book?.let { library.now.of(it).speed } ?: library.now.prefs.speed
+        if (exo.playbackParameters.speed != speed) exo.playbackParameters = PlaybackParameters(speed)
+    }
+
+    /** Loads [book] and starts it at [at], or where the person left it. */
+    fun open(book: Book, at: Spot? = null, play: Boolean = true) {
+        if (book.tracks.none { it.playable }) { telling.tryEmit("Download this book first. Videos can't be streamed."); return }
+        val p = library.now.of(book)
+        val same = state.value.book == book.id && loaded?.tracks?.map { it.url to it.file } == book.tracks.map { it.url to it.file } && exo.mediaItemCount > 0
+        if (!same) {
+            keep()
+            left.value = null
+            loaded = book
+            state.update { it.copy(book = book.id) }
+            exo.setMediaItems(itemsOf(book))
+        }
+        val to = at ?: if (same && exo.playbackState != Media3Player.STATE_ENDED) null else if (p.finished) Spot() else p.spot
+        if (to != null) exo.seekTo(to.track.coerceIn(book.tracks.indices), to.at)
+        library.progress(book.id) { copy(finished = false, heard = System.currentTimeMillis(), spot = to ?: spot) }
+        applySpeed()
+        if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
+        if (!same) pausedAt = 0
+        exo.playWhenReady = play
+    }
+
+    fun itemsOf(book: Book): List<MediaItem> = book.tracks.mapIndexed { i, t ->
+        val file = library.fileOf(book, t)
+        MediaItem.Builder().setMediaId("${book.id}/$i").setUri(file?.let(Uri::fromFile) ?: Uri.parse(t.url))
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(if (book.tracks.size == 1) book.title else t.title).setArtist(book.author.ifEmpty { book.title }).setAlbumTitle(book.title).setTrackNumber(i + 1).setTotalTrackCount(book.tracks.size)
+                    .setArtworkUri(book.cover?.let { if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it) }).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER).setIsPlayable(true).setIsBrowsable(false).build(),
+            ).build()
+    }
+
+    fun toggle() {
+        val now = state.value
+        when {
+            now.book == null -> library.now.current.firstOrNull()?.let { open(it) }
+            now.playing -> exo.pause()
+            exo.playbackState == Media3Player.STATE_ENDED || exo.playerError != null || exo.playbackState == Media3Player.STATE_IDLE -> book?.let { b -> if (exo.playerError != null) { exo.prepare(); exo.play() } else open(b) }
+            else -> exo.play()
+        }
+    }
+
+    /** Skips [seconds], back when negative, over the ends of files where their lengths are known. */
+    fun skip(seconds: Int) {
+        val b = loaded ?: return
+        val ms = seconds * 1000L
+        val target = exo.currentPosition + ms
+        val length = exo.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        when {
+            target < 0 && exo.currentMediaItemIndex > 0 -> {
+                val before = exo.currentMediaItemIndex - 1
+                val end = (b.tracks[before].seconds * 1000).toLong()
+                exo.seekTo(before, (end + target).coerceAtLeast(0))
+            }
+            target >= length && exo.hasNextMediaItem() -> exo.seekTo(exo.currentMediaItemIndex + 1, (target - length).coerceAtLeast(0))
+            else -> exo.seekTo(target.coerceIn(0, length))
+        }
+        keep()
+    }
+
+    /** Goes to a place far away, and remembers this one. */
+    fun jump(to: Spot) {
+        if (exo.mediaItemCount == 0) return
+        left.value = spot
+        exo.seekTo(to.track.coerceIn(0, exo.mediaItemCount - 1), to.at)
+        if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
+        keep()
+    }
+
+    fun jumpBack() {
+        val to = left.value ?: return
+        jump(to)
+        left.value = null
+    }
+
+    fun chapter(step: Int) {
+        val b = book ?: return
+        val at = b.chapterAt(spot)
+        val start = b.chapters[at].let { Spot(it.track, it.at) }
+        // Like a CD player: back goes to the start of this chapter first.
+        val far = spot.track == start.track && spot.at - start.at > 4_000
+        val target = b.chapters.getOrNull(if (step < 0 && far) at else at + step) ?: return
+        exo.seekTo(target.track, target.at)
+        keep()
+    }
+
+    /** The speed of this book. */
+    fun speed(value: Float) {
+        val id = state.value.book ?: return
+        library.progress(id) { copy(speed = value) }
+        applySpeed()
+    }
+
+    fun bookmark(note: String = "") {
+        val id = state.value.book ?: return
+        val mark = Bookmark(System.currentTimeMillis(), spot, note)
+        library.progress(id) { copy(bookmarks = bookmarks + mark) }
+    }
+
+    fun sleepIn(minutes: Int) { sleeping.value = (minutes * 60_000L).let { Sleep(it, it) }; listenForShakes(true); exo.volume = 1f }
+    fun sleepAtChapterEnd() { sleeping.value = Sleep(null, 0); listenForShakes(false); exo.volume = 1f }
+    fun stayAwake() { sleeping.value = null; listenForShakes(false); exo.volume = 1f }
+
+    /** Stops [id] and lets go of it, because it is being removed. */
+    fun close(id: String) {
+        if (state.value.book != id) return
+        stayAwake()
+        loaded = null
+        state.value = Now()
+        exo.stop()
+        exo.clearMediaItems()
+    }
+
+    /** Goes to where another app has got to in [id], when it is loaded here and rests. */
+    fun follow(id: String, to: Spot) {
+        if (state.value.book == id && !state.value.playing && exo.mediaItemCount > to.track) exo.seekTo(to.track, to.at)
+    }
+
+    /** Writes down where the person is. */
+    private fun keep() {
+        val id = state.value.book ?: return
+        if (exo.mediaItemCount == 0 || exo.playbackState == Media3Player.STATE_ENDED || loaded?.id != id) return
+        val at = spot
+        library.progress(id) { if (finished) this else copy(spot = at, heard = System.currentTimeMillis()) }
+        // Feeds and folders often do not say how long their files are. The player knows once it has opened one.
+        val length = exo.duration
+        val track = library.now.book(id)?.tracks?.getOrNull(at.track) ?: return
+        if (length != C.TIME_UNSET && length > 0 && kotlin.math.abs(track.seconds * 1000 - length) > 1500) library.changeTrack(id, at.track) { copy(seconds = length / 1000.0) }
+    }
+
+    private fun finished() {
+        val b = book ?: return
+        library.progress(b.id) { copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) }
+        stayAwake()
+        exo.playWhenReady = false
+        onRest(b)
+        if (library.now.prefs.deleteFinished) library.deleteDownloads(b.id)
+    }
+
+    /** Runs while there is sound. */
+    private fun tick() {
+        ticking?.cancel()
+        ticking = scope.launch {
+            var last = SystemClock.elapsedRealtime()
+            var unsaved = 0L
+            var n = 0
+            try {
+                while (isActive) {
+                    delay(500)
+                    val t = SystemClock.elapsedRealtime()
+                    val passed = t - last
+                    last = t
+                    unsaved += passed
+                    if (++n % 10 == 0) {
+                        keep()
+                        library.listened(unsaved / 1000)
+                        unsaved %= 1000
+                    }
+                    // For whoever goes on at another device while this one still plays, or has run out of power.
+                    if (n % 120 == 0) book?.let(onRest)
+                    nod(passed)
+                }
+            } finally {
+                if (unsaved >= 1000) library.listened(unsaved / 1000)
+            }
+        }
+    }
+
+    /** Lets the sleep timer run on by [passed] ms. */
+    private fun nod(passed: Long) {
+        val s = sleeping.value ?: return
+        val rest = s.left?.minus(passed) ?: run {
+            val b = book ?: return
+            val end = b.chapterEnd(b.chapterAt(spot)) ?: exo.duration.takeIf { it != C.TIME_UNSET } ?: return
+            ((end - spot.at) / exo.playbackParameters.speed).toLong().let { if (it < 700) 0 else it }
+        }
+        if (rest <= 0) {
+            exo.pause()
+            stayAwake()
+            return
+        }
+        if (s.left != null) sleeping.value = s.copy(left = rest)
+        // It gets quieter over the last seconds, which wakes nobody up.
+        exo.volume = if (library.now.prefs.sleepFade && rest < FADE) (rest.toFloat() / FADE).coerceIn(0.05f, 1f) else 1f
+    }
+
+    private val sensors by lazy { context.getSystemService(SensorManager::class.java) }
+    private val shakes = object : SensorEventListener {
+        private var last = 0L
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        override fun onSensorChanged(e: SensorEvent) {
+            val force = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
+            val t = SystemClock.elapsedRealtime()
+            if (force < 2.4f || t - last < 2_000) return
+            last = t
+            sleeping.value?.takeIf { it.left != null }?.let { sleeping.value = it.copy(left = it.whole); exo.volume = 1f }
+        }
+    }
+
+    private fun listenForShakes(on: Boolean) {
+        sensors?.unregisterListener(shakes)
+        if (on && library.now.prefs.sleepShake) sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(shakes, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    companion object {
+        private const val FADE = 20_000L
+
+        /** How many milliseconds to go back after a pause of [away] ms; null for none. */
+        internal fun rewindFor(away: Long): Long? = when {
+            away < 10_000 -> null
+            away < 60_000 -> 3_000
+            away < 10 * 60_000 -> 8_000
+            away < 3600_000 -> 15_000
+            else -> 25_000
+        }
+    }
+}

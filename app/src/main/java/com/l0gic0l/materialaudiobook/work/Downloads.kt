@@ -1,0 +1,163 @@
+package com.l0gic0l.materialaudiobook.work
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.l0gic0l.materialaudiobook.AudiobookApp
+import com.l0gic0l.materialaudiobook.data.Chapter
+import com.l0gic0l.materialaudiobook.data.Track
+import com.l0gic0l.materialaudiobook.source.Trouble
+import com.l0gic0l.materialaudiobook.source.await
+import com.l0gic0l.materialaudiobook.source.extension
+import com.l0gic0l.materialaudiobook.source.isAudioName
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** How a download is doing: [part] of it is there, or it stopped because of [trouble]. */
+data class Fetching(val part: Float = 0f, val waiting: Boolean = true, val trouble: String? = null)
+
+/** Downloads whole books, one file after the other, also while the app is closed. */
+class Downloads(private val context: Context) {
+    internal val going = MutableStateFlow<Map<String, Fetching>>(emptyMap())
+    val state: StateFlow<Map<String, Fetching>> = going.asStateFlow()
+
+    fun start(id: String, wifiOnly: Boolean) {
+        going.update { it + (id to Fetching()) }
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id)).addTag(BOOK)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
+        // Android only starts work at once that waits for nothing but the network.
+        request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        WorkManager.getInstance(context).enqueueUniqueWork("book-$id", ExistingWorkPolicy.REPLACE, request.build())
+    }
+
+    fun stop(id: String) {
+        WorkManager.getInstance(context).cancelUniqueWork("book-$id")
+        going.update { it - id }
+    }
+
+    companion object { internal const val BOOK = "book" }
+}
+
+class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private val app get() = AudiobookApp.of(applicationContext)
+    private val id = params.inputData.getString(Downloads.BOOK).orEmpty()
+
+    override suspend fun doWork(): Result {
+        val book = app.library.now.book(id) ?: return Result.failure()
+        fun tell(f: Fetching) = app.downloads.going.update { it + (id to f) }
+        runCatching { setForeground(getForegroundInfo()) }
+        return try {
+            val folder = app.library.folderOf(id).apply { mkdirs() }
+            for ((i, track) in book.tracks.withIndex()) {
+                if (track.onDevice && (track.file == null || File(folder, track.file).exists())) continue
+                fun part(p: Float) {
+                    tell(Fetching((i + p) / book.tracks.size, waiting = false))
+                }
+                part(0f)
+                val name = "%04d".format(i + 1)
+                val file = if (track.page) app.youtube.download(track.url, folder, name, ::part) else fetch(app.http.client, track, folder, name, ::part)
+                val tags = withContext(Dispatchers.IO) { app.device.tagsOf(Uri.fromFile(file)) }
+                app.library.change(id) {
+                    // The feed may have changed meanwhile, so the track is found by its address.
+                    val at = tracks.indexOfFirst { it.url == track.url }
+                    val inside = tags?.marks.orEmpty().takeIf { it.size > 1 && marks.none { m -> m.track == at } }.orEmpty()
+                    if (at < 0) this else copy(
+                        tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = file.name, bytes = file.length(), seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },
+                        marks = (marks + inside.map { Chapter(it.first, at, it.second) }).sortedWith(compareBy({ it.track }, { it.at })),
+                    )
+                }
+                getSystem().notify(NOTE, note(book.title, (i + 1) * 100 / book.tracks.size))
+            }
+            app.downloads.going.update { it - id }
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A connection that broke off comes back; an answer of "no" stays the same.
+            if (e !is Trouble && e is IOException && runAttemptCount < 4) { tell(Fetching(trouble = null)); Result.retry() }
+            else { tell(Fetching(waiting = false, trouble = e.message ?: "The download failed.")); Result.failure() }
+        }
+    }
+
+    private fun getSystem() = applicationContext.getSystemService(NotificationManager::class.java).apply {
+        createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    private fun note(title: String, percent: Int) = NotificationCompat.Builder(applicationContext, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText("Downloading").setProgress(100, percent, percent == 0).setOngoing(true).setOnlyAlertOnce(true).build()
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        getSystem()
+        return ForegroundInfo(NOTE, note(app.library.now.book(id)?.title ?: "Audiobook", 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    companion object {
+        private const val CHANNEL = "downloads"
+        private const val NOTE = 41
+
+        /** Fetches one file into [folder], going on where an earlier try broke off. */
+        internal suspend fun fetch(client: OkHttpClient, track: Track, folder: File, name: String, onPart: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+            val draft = File(folder, "$name.part")
+            val have = draft.length()
+            val request = Request.Builder().url(track.url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+            client.newCall(request).await().use { r ->
+                if (r.code == 416) { draft.delete(); throw IOException("The file changed on the server.") }
+                if (r.code >= 500 || r.code == 429) throw IOException("The server is busy (${r.code}).")
+                if (!r.isSuccessful) throw Trouble("The server refused the file (${r.code}).")
+                val type = r.header("Content-Type").orEmpty()
+                if (type.startsWith("text/html")) throw Trouble("The server sent a web page instead of audio.")
+                // A server that knows nothing of ranges sends everything again.
+                val goingOn = r.code == 206
+                val whole = r.body.contentLength().let { if (it < 0) -1 else it + if (goingOn) have else 0 }
+                var got = if (goingOn) have else 0L
+                r.body.byteStream().use { from ->
+                    java.io.FileOutputStream(draft, goingOn).use { to ->
+                        val buffer = ByteArray(1 shl 16)
+                        var told = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = from.read(buffer)
+                            if (n < 0) break
+                            to.write(buffer, 0, n)
+                            got += n
+                            if (whole > 0 && got - told > whole / 100) { told = got; onPart(got.toFloat() / whole) }
+                        }
+                    }
+                }
+                if (whole > 0 && got < whole) throw IOException("The connection broke off.")
+                val ending = track.url.takeIf { it.isAudioName() }?.extension() ?: r.request.url.toString().takeIf { it.isAudioName() }?.extension() ?: when {
+                    "mp4" in type || "m4a" in type -> "m4a"
+                    "ogg" in type || "opus" in type -> "ogg"
+                    else -> "mp3"
+                }
+                File(folder, "$name.$ending").also { if (!draft.renameTo(it)) throw Trouble("There is no room for the download.") }
+            }
+        }
+    }
+}

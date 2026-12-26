@@ -1,0 +1,103 @@
+package com.l0gic0l.materialaudiobook.data
+
+import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LibraryTest {
+    @get:Rule val dir = TemporaryFolder()
+
+    private object Backwards : Vault {
+        override fun seal(text: String) = text.reversed()
+        override fun open(sealed: String) = sealed.reversed()
+    }
+
+    private fun TestScope.library() = Library(Store(dir.root), File(dir.root, "books"), backgroundScope, StandardTestDispatcher(testScheduler), Backwards)
+    private fun book(vararg urls: String) = Book("b", "Book", tracks = urls.map { Track(it, it, 100.0) })
+
+    @Test fun `places in a book`() {
+        val b = book("1", "2", "3").copy(marks = listOf(Chapter("A", 1, 0), Chapter("B", 1, 60_000)))
+        assertEquals(300_000, b.length)
+        assertEquals(Spot(1, 50_000), b.spotAt(150_000))
+        assertEquals(150_000, b.elapsed(Spot(1, 50_000)))
+        assertEquals(listOf("1", "A", "B", "3"), b.chapters.map { it.title })
+        assertEquals(2, b.chapterAt(Spot(1, 60_000)))
+        assertEquals(60_000L, b.chapterEnd(1))
+        assertEquals(100_000L, b.chapterEnd(2))
+        assertEquals(0.5f, Progress(Spot(1, 50_000)).part(b))
+        // Without audio nothing falls over.
+        Book("e", "Empty").let { assertEquals(Spot(), it.spotAt(5)); assertEquals(0, it.length); assertEquals(0f, Progress().part(it)) }
+    }
+
+    @Test fun `everything is there again the next time, and secrets are locked on disk`() = runTest {
+        val l = library()
+        advanceTimeBy(1)
+        l.add(book("1"))
+        l.progress("b") { copy(spot = Spot(0, 42), heard = 7) }
+        l.prefs { copy(back = 5) }
+        l.addSource(Source("s", SourceKind.SHELF, "Home", "http://nas", "secret"))
+        advanceTimeBy(2_000)
+        val again = library().now
+        assertEquals(42, again.progress["b"]!!.spot.at)
+        assertEquals(5, again.prefs.back)
+        assertEquals("secret", again.sources[0].token)
+        assertFalse("secret" in File(dir.root, "sources.json").readText())
+        assertFalse("secret" in l.backup())
+    }
+
+    @Test fun `new episodes in front do not move the place`() = runTest {
+        val l = library()
+        l.add(book("1", "2"))
+        l.changeTrack("b", 1) { copy(file = "0002.mp3") }
+        l.progress("b") { copy(spot = Spot(1, 9), bookmarks = listOf(Bookmark(1, Spot(0, 3)))) }
+        l.add(book("0", "1", "2"))
+        assertEquals(Spot(2, 9), l.now.progress["b"]!!.spot)
+        assertEquals(Spot(1, 3), l.now.progress["b"]!!.bookmarks[0].spot)
+        assertEquals("0002.mp3", l.now.books[0].tracks[2].file)
+    }
+
+    @Test fun `a removed book can come back`() = runTest {
+        val l = library()
+        l.add(book("1"))
+        val b = l.now.books[0]
+        l.remove("b")
+        assertNull(l.now.book("b"))
+        l.restore(b, Progress(Spot(0, 5)))
+        assertEquals(5, l.now.of(b).spot.at)
+    }
+
+    @Test fun `a backup adds and keeps the later place`() = runTest {
+        val l = library()
+        l.add(book("1"))
+        l.progress("b") { copy(heard = 10, spot = Spot(0, 1)) }
+        val text = l.backup()
+        l.progress("b") { copy(heard = 20, spot = Spot(0, 2)) }
+        l.restore(text)
+        assertEquals(2, l.now.progress["b"]!!.spot.at)
+        assertEquals(1, l.now.books.size)
+    }
+
+    @Test fun `days in a row`() {
+        val today = LocalDate.of(2026, 3, 1)
+        val s = Shelf(days = mapOf("2026-02-28" to 100L, "2026-02-27" to 100L, "2026-02-25" to 100L))
+        assertEquals(2, s.streak(today))
+        assertEquals(3, s.copy(days = s.days + ("2026-03-01" to 60L)).streak(today))
+        assertEquals(0, Shelf().streak(today))
+    }
+
+    @Test fun `a broken file does not stop the app`() = runTest {
+        File(dir.root, "books.json").writeText("{oops")
+        assertTrue(library().now.books.isEmpty())
+        assertTrue(File(dir.root, "books.json.broken").exists())
+    }
+}

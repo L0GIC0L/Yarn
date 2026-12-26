@@ -1,0 +1,62 @@
+# Material Audiobook
+
+An audiobook player for Android in Material You, written in Kotlin with Jetpack Compose and Material 3 Expressive.
+It plays from your own Audiobookshelf or Jellyfin, from thousands of free LibriVox recordings, from nearly any web
+address, and from files on the phone. It lays itself out for phones, foldables and tablets. No ads, no tracking.
+
+<p align="center">
+  <img src="docs/listen.jpg" width="24%" alt="The Listen page: the book in hand, the goal of the day and the week">
+  <img src="docs/player.jpg" width="24%" alt="The player in the colors of the cover">
+  <img src="docs/book.jpg" width="24%" alt="The page of a book">
+  <img src="docs/library.jpg" width="24%" alt="The library as a grid of covers">
+</p>
+
+Android 8.0 or later. Each build under Actions has the APKs; most phones take `arm64-v8a`.
+
+## Where books come from
+
+| Source | What it does |
+| --- | --- |
+| Audiobookshelf | Sign in with name and password, or an API key. Browse, search, stream, download. Your place goes both ways. |
+| Jellyfin 10.10 or later | The same, for libraries of the type Books. Files of one folder and album become one book. |
+| LibriVox and the Internet Archive | Search by words, genre and language. Their own torrents can be copied or opened in a torrent client. |
+| Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
+| OPDS catalogs | Shows the audiobooks in them. |
+| Files and folders of the phone | MP3, M4B and others. Every folder becomes a book. |
+| YouTube, through yt-dlp | Downloads the audio of a video or playlist. Only for what you may download. |
+
+A page without audio still gives the title, author, description and cover. Then you choose the files that belong to it.
+
+## Listening
+
+- Speed for each book, skip silence, voice boost, chapters, bookmarks with notes.
+- A sleep timer that fades out, stops at the end of a chapter, and starts again when you shake the phone.
+- Goes back a little after a pause: the longer the pause, the further.
+- Keeps the place in every book, with a way back after a jump.
+- Notification, lock screen, headset buttons, Android Auto, a widget and a shortcut.
+- A daily goal, days in a row, and the week at a glance.
+
+## Your servers
+
+What you sign in with is encrypted with a key that stays in the phone's keystore, and is sent to that server only.
+Backups leave it out. For Audiobookshelf and Jellyfin the password itself is used once and not kept.
+Plain HTTP is allowed, because most servers at home speak it. Use HTTPS for one that is reachable from outside.
+
+## Building
+
+```
+./gradlew assembleRelease -PdebugSigned
+./gradlew testDebugUnitTest lintDebug
+```
+
+The tests against real servers need Docker and ffmpeg:
+
+```
+python3 scripts/qa/servers.py start /tmp/servers
+LIVE_SERVERS=1 ./gradlew testDebugUnitTest --tests '*LiveServersTest'
+python3 scripts/qa/servers.py stop
+```
+
+## License
+
+GPL 3, as the app contains [youtubedl-android](https://github.com/yausername/youtubedl-android).

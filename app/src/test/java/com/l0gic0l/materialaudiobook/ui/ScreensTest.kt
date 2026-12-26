@@ -1,0 +1,140 @@
+package com.l0gic0l.materialaudiobook.ui
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Bookmark
+import com.l0gic0l.materialaudiobook.data.Chapter
+import com.l0gic0l.materialaudiobook.data.Origin
+import com.l0gic0l.materialaudiobook.data.Progress
+import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.data.ThemeMode
+import com.l0gic0l.materialaudiobook.data.Track
+import com.l0gic0l.materialaudiobook.data.UiPrefs
+import com.l0gic0l.materialaudiobook.ui.adaptive.Fold
+import com.l0gic0l.materialaudiobook.ui.player.Panel
+import com.l0gic0l.materialaudiobook.ui.player.PanelPage
+import com.l0gic0l.materialaudiobook.ui.theme.AudiobookTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Walks through the app and takes a picture of every page. */
+@RunWith(RobolectricTestRunner::class)
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val model by lazy { AppModel(ApplicationProvider.getApplicationContext<Application>()) }
+
+    private fun book(id: String, title: String, author: String, parts: Int, minutes: Int, origin: Origin = Origin.LIBRIVOX) = Book(
+        id, title, author, "Karen Savage", "A well-loved story, told in full. Volunteers read it aloud, chapter by chapter, and gave the recording to everyone.", origin = origin, link = "https://archive.org/details/$id",
+        tracks = List(parts) { Track("Chapter ${it + 1}", "https://archive.org/download/$id/$it.mp3", minutes * 60.0 + it * 7) }, genres = listOf("Romance", "Comedy"), torrent = "https://archive.org/download/$id/${id}_archive.torrent",
+    )
+
+    private fun fill(prefs: UiPrefs = UiPrefs(dynamicColor = false, reduceMotion = true)) = with(model.library) {
+        prefs { prefs }
+        val all = listOf(
+            book("pride", "Pride and Prejudice", "Jane Austen", 61, 11), book("time", "The Time Machine", "H. G. Wells", 12, 17), book("moby", "Moby Dick, or the Whale", "Herman Melville", 135, 10),
+            book("sherlock", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", 12, 55), book("alice", "Alice's Adventures in Wonderland", "Lewis Carroll", 12, 14), book("frank", "Frankenstein", "Mary Shelley", 24, 21, Origin.SERVER),
+        )
+        all.forEachIndexed { i, b -> add(b, at = 1000L + i) }
+        change("frank") { copy(tracks = tracks.map { it.copy(file = "x", bytes = 9_000_000) }) }
+        progress("pride") { Progress(Spot(17, 312_000), 9_000, bookmarks = listOf(Bookmark(1, Spot(3, 61_000), "The first ball"), Bookmark(2, Spot(12, 5_000)))) }
+        progress("time") { Progress(Spot(4, 312_000), 8_000) }
+        progress("alice") { Progress(Spot(), 5_000, finished = true) }
+        listOf(1500L, 2400, 900, 0, 1800, 2100, 1260).forEachIndexed { i, s -> if (now.secondsOn(LocalDate.now().minusDays(6L - i)) == 0L) listened(s, LocalDate.now().minusDays(6L - i)) }
+    }
+
+    @Before fun clear() { model.library.now.books.forEach { model.library.remove(it.id) } }
+
+    private fun show(fold: Fold = Fold()) = mutableStateOf<Opening?>(null).let { none -> rule.setContent { Shell(model, none, fold) } }
+    private fun shot(name: String) { rule.waitForIdle(); captureScreenRoboImage("src/test/screenshots/$name.png") }
+    private fun tab(name: String) = rule.onAllNodesWithText(name).onLast().performClick()
+
+    @Test fun `first start`() { model.prefs { UiPrefs(dynamicColor = false, reduceMotion = true) }; show(); rule.onNodeWithText("Find your first book").assertExists(); shot("empty") }
+
+    @Test fun `every page`() {
+        fill()
+        show()
+        shot("listen")
+        tab("Library"); shot("library")
+        rule.onNodeWithContentDescription("Show as a list").performClick(); shot("library_list")
+        rule.onNodeWithContentDescription("Add a book").performClick(); shot("add")
+        rule.onNodeWithText("A server").performClick(); shot("server")
+    }
+
+    @Test fun `a book and the player`() {
+        fill()
+        show()
+        rule.onAllNodesWithText("Pride and Prejudice").onFirst().performClick()
+        shot("book")
+        rule.onNodeWithText("Copy torrent link").assertExists()
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick()
+        shot("player")
+        rule.onNodeWithContentDescription("Speed: 1\u00D7").performClick(); shot("speed")
+        assertEquals("pride", model.player.now.value.book)
+        assertEquals(Spot(17, 312_000), model.player.spot)
+    }
+
+    @Test fun `sleep, chapters and bookmarks`() {
+        fill()
+        val shelf = model.library.now
+        val now = model.player.now.value
+        rule.setContent { AudiobookTheme(shelf.prefs) { Surface { PanelPage(panel.value, model, shelf.books[0], Spot(17, 312_000), now) { } } } }
+        for (p in Panel.entries) { rule.runOnUiThread { panel.value = p }; shot("panel_${p.name.lowercase()}") }
+    }
+    private val panel = mutableStateOf(Panel.CHAPTERS)
+
+    @Test fun `a book without audio asks for files`() {
+        fill()
+        model.library.add(Book("page", "The Hobbit", "J. R. R. Tolkien", about = "From a page.", origin = Origin.LINK, link = "https://example.com/hobbit"))
+        show()
+        tab("Library")
+        rule.onAllNodesWithText("The Hobbit").onLast().performClick()
+        rule.onNodeWithText("Choose audio files").assertExists()
+        shot("book_no_audio")
+        assertTrue(rule.onAllNodesWithText("Copy torrent link").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun `settings in the dark`() {
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK))
+        show()
+        shot("listen_dark")
+        tab("Settings"); shot("settings_dark")
+        rule.onNodeWithText("Accent color").performScrollTo(); shot("settings_look_dark")
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("player_dark")
+    }
+
+    @Test @Config(qualifiers = "w884dp-h1104dp-xhdpi") fun `unfolded`() {
+        fill()
+        show()
+        shot("wide_listen")
+        tab("Library"); shot("wide_library")
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("wide_player")
+    }
+
+    @Test @Config(qualifiers = "w884dp-h850dp-xhdpi") fun `half open like a laptop`() {
+        fill()
+        show(Fold(tabletop = true))
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("tabletop_player")
+    }
+}

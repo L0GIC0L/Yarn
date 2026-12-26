@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Books, places in them and settings. Not the downloads, which are large, nor sources.json, which has the keys of servers. For Android 11 and older. -->
+<full-backup-content>
+    <include domain="file" path="books.json" />
+    <include domain="file" path="progress.json" />
+    <include domain="file" path="days.json" />
+    <include domain="file" path="settings.json" />
+</full-backup-content>

@@ -1,0 +1,154 @@
+package com.l0gic0l.materialaudiobook.ui.discover
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.l0gic0l.materialaudiobook.source.Genre
+import com.l0gic0l.materialaudiobook.source.Hit
+import com.l0gic0l.materialaudiobook.source.Order
+import com.l0gic0l.materialaudiobook.source.Tongue
+import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.components.Cover
+import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
+import com.l0gic0l.materialaudiobook.ui.expressive.Badge
+import com.l0gic0l.materialaudiobook.ui.expressive.ConnectedChoice
+import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
+import com.l0gic0l.materialaudiobook.ui.motion.pressScale
+import com.l0gic0l.materialaudiobook.ui.span
+import com.l0gic0l.materialaudiobook.ui.theme.corner
+
+/** LibriVox to search and browse, and the servers the person added. */
+@Composable
+fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String) -> Unit, onAdd: () -> Unit) {
+    val shelf by model.shelf.collectAsStateWithLifecycle()
+    val finds = model.finds
+    val wish = finds.wish
+    var tongues by remember { mutableStateOf(false) }
+    val grid = rememberLazyGridState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { if (model.finds.page == 0 && !model.finds.loading) model.search(model.finds.wish) }
+    LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 12 } }.collect { if (it && model.finds.trouble == null) model.searchOn() } }
+    PageScaffold("Discover", null, actions = {
+        Box {
+            IconButton({ tongues = true }) { Icon(Icons.Rounded.Language, "Language: ${wish.tongue.label}") }
+            DropdownMenu(tongues, { tongues = false }, shape = corner(20.dp)) {
+                for (t in Tongue.entries) DropdownMenuItem({ Text(t.label) }, { tongues = false; model.search(wish.copy(tongue = t)) }, trailingIcon = if (t == wish.tongue) ({ Icon(Icons.Rounded.Check, "Chosen") }) else null)
+            }
+        }
+        IconButton(onAdd) { Icon(Icons.Rounded.Add, "Add a book") }
+    }) { inside ->
+        LazyVerticalGrid(GridCells.Adaptive(156.dp), inside.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item("search", span = { GridItemSpan(maxLineSpan) }) {
+                TextField(
+                    wish.words, { model.search(wish.copy(words = it), typing = true) }, Modifier.fillMaxWidth(), singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = if (wish.words.isEmpty()) null else ({ IconButton({ model.search(wish.copy(words = "")) }) { Icon(Icons.Rounded.Close, "Clear") } }),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { keyboard?.hide() },
+                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            }
+            if (shelf.sources.isNotEmpty()) item("sources", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(shelf.sources, key = { it.id }) { s ->
+                        Surface({ onSource(s.id) }, shape = corner(24.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+                            Row(Modifier.padding(start = 10.dp, end = 20.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ShapeBadge(Icons.Rounded.Dns, Badge.GEM, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary, size = 40.dp)
+                                Column(Modifier.padding(start = 10.dp)) {
+                                    Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(s.kind.label, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item("genres", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
+                }
+            }
+            item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
+            items(finds.hits, key = { it.id }) { h -> HitTile(h, Modifier.animateItem()) { onBook(model.look(h)) } }
+            item("end", span = { GridItemSpan(maxLineSpan) }) {
+                when {
+                    finds.trouble != null -> Trouble(finds.trouble) { if (finds.page == 0) model.search(wish) else model.searchOn() }
+                    finds.loading -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
+                    finds.hits.isEmpty() -> Text("Nothing found. Try fewer words or another language.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Trouble(words: String, onAgain: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(words, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FilledTonalButton(onAgain, Modifier.padding(top = 14.dp)) { Text("Try again") }
+    }
+}
+
+@Composable
+internal fun HitTile(hit: Hit, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    Surface(onClick, modifier.pressScale(press), shape = corner(28.dp), color = Color.Transparent, interactionSource = press) {
+        Column {
+            Cover(hit.cover, hit.title, hit.author, Modifier.fillMaxWidth(), corner(28.dp))
+            Text(hit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
+            Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
+        }
+    }
+}
