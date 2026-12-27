@@ -176,7 +176,7 @@ class Player(private val context: Context, private val library: Library, client:
             override fun onPlaybackStateChanged(s: Int) { if (s == Media3Player.STATE_BUFFERING) watch() else watching?.cancel(); if (s == Media3Player.STATE_ENDED && exo.mediaItemCount > 0) finished() }
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) keep()
+                if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { if (loaded?.isShow == true) nextEpisode() else keep() }
                 lookAhead()
             }
 
@@ -336,7 +336,8 @@ class Player(private val context: Context, private val library: Library, client:
             state.update { it.copy(book = book.id) }
             exo.setMediaItems(itemsOf(book))
         }
-        val to = at ?: if (same && exo.playbackState != Media3Player.STATE_ENDED) null else if (p.finished) Spot() else p.spot
+        else if (at != null) keep()
+        val to = at ?: if (same && exo.playbackState != Media3Player.STATE_ENDED) null else p.entry(book)
         if (to != null) exo.seekTo(to.track.coerceIn(book.tracks.indices), to.at)
         library.progress(book.id) { copy(finished = false, heard = System.currentTimeMillis(), spot = to ?: spot) }
         if (book.fresh > 0) library.change(book.id) { copy(fresh = 0) }
@@ -387,6 +388,7 @@ class Player(private val context: Context, private val library: Library, client:
     fun jump(to: Spot) {
         if (exo.mediaItemCount == 0) return
         left.value = spot
+        keep()
         exo.seekTo(to.track.coerceIn(0, exo.mediaItemCount - 1), to.at)
         if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
         keep()
@@ -405,7 +407,9 @@ class Player(private val context: Context, private val library: Library, client:
         // Like a CD player: back goes to the start of this chapter first.
         val far = spot.track == start.track && spot.at - start.at > 4_000
         val target = b.chapters.getOrNull(if (step < 0 && far) at else at + step) ?: return
-        exo.seekTo(target.track, target.at)
+        keep()
+        val to = if (b.isShow && target.track != spot.track && target.at == 0L) library.now.of(b).spotIn(b, target.track) else Spot(target.track, target.at)
+        exo.seekTo(to.track, to.at)
         keep()
     }
 
@@ -451,15 +455,43 @@ class Player(private val context: Context, private val library: Library, client:
         val id = state.value.book ?: return
         if (exo.mediaItemCount == 0 || exo.playbackState == Media3Player.STATE_ENDED || loaded?.id != id) return
         val at = spot
-        library.progress(id) { if (finished) this else copy(spot = at, heard = System.currentTimeMillis()) }
+        library.progress(id) { if (finished) this else copy(spot = at, heard = System.currentTimeMillis()).let { p -> loaded?.takeIf { it.isShow }?.let { p.reached(it, at) } ?: p } }
         // Feeds and folders often do not say how long their files are. The player knows once it has opened one.
         val length = exo.duration
         val track = library.now.book(id)?.tracks?.getOrNull(at.track) ?: return
         if (length != C.TIME_UNSET && length > 0 && kotlin.math.abs(track.seconds * 1000 - length) > 1500) library.changeTrack(id, at.track) { copy(seconds = length / 1000.0) }
     }
 
+    /** An episode of a show has ended by itself. The next one that has not been heard follows, from where the person left it. */
+    private fun nextEpisode() {
+        val b = loaded ?: return
+        val here = exo.currentMediaItemIndex
+        ended(b, here - 1)
+        val p = library.now.of(b)
+        val next = (here until b.tracks.size).firstOrNull { b.tracks[it].key !in p.done }
+        if (next == null) { exo.seekTo(here - 1, 0); rest(b, here - 1); return }
+        val to = p.spotIn(b, next)
+        if (to != Spot(here)) exo.seekTo(to.track, to.at)
+        keep()
+    }
+
+    private fun ended(b: Book, n: Int) {
+        val t = b.tracks.getOrNull(n) ?: return
+        library.progress(b.id) { heard(t) }
+        if (library.now.prefs.deleteFinished) library.now.book(b.id)?.tracks?.indexOfFirst { it.key == t.key }?.let { library.deleteDownload(b.id, it) }
+    }
+
+    /** Nothing of the show is left to hear. */
+    private fun rest(b: Book, n: Int) {
+        library.progress(b.id) { copy(finished = true, spot = Spot(n), heard = System.currentTimeMillis()) }
+        stayAwake()
+        exo.playWhenReady = false
+        onRest(b)
+    }
+
     private fun finished() {
         val b = book ?: return
+        if (b.isShow) { ended(b, exo.currentMediaItemIndex); rest(b, exo.currentMediaItemIndex); return }
         library.progress(b.id) { copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) }
         val asleep = sleeping.value != null
         stayAwake()

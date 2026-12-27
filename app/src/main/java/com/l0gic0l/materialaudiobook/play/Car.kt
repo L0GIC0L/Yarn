@@ -53,11 +53,12 @@ internal class Car(private val shelf: Shelf, private val playing: Book?, private
     private fun chapters(book: Book): List<MediaItem> {
         val p = shelf.of(book)
         val here = if (p.started) book.chapterAt(p.spot) else -1
-        return book.chapters.mapIndexed { i, c ->
+        // Of a show the newest are wanted, and a car takes only so many.
+        return book.chapters.withIndex().let { all -> if (book.isShow) all.reversed().take(100) else all }.map { (i, c) ->
             val seconds = book.chapterEnd(i)?.let { (it - c.at) / 1000 }
             val extras = Bundle().apply {
                 putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, book.title)
-                putInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS, if (p.finished || i < here) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED else if (i == here) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED else MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED)
+                putInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS, if (if (book.isShow) book.tracks[c.track].key in p.done else p.finished || i < here) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED else if (i == here) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED else MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED)
                 if (book.tracks[c.track].onDevice) putLong(MediaConstants.EXTRAS_KEY_DOWNLOAD_STATUS, MediaConstants.EXTRAS_VALUE_STATUS_DOWNLOADED)
             }
             MediaItem.Builder().setMediaId("${book.id}$CHAPTER$i").setMediaMetadata(

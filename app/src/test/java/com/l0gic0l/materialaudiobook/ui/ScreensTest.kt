@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import androidx.test.core.app.ApplicationProvider
@@ -120,6 +121,44 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Speed: 1\u00D7").performClick(); shot("speed")
         assertEquals("pride", model.player.now.value.book)
         assertEquals(Spot(17, 312_000), model.player.spot)
+    }
+
+    private fun talk() {
+        val day = 1766203200L
+        val titles = listOf("Our Holiday Party Went Off the Rails", "I Have To Return All of It", "This Is Worse Than We Thought", "They Changed the Deal Again", "Everyone Is Mad at Us")
+        model.library.add(Book("wan", "A Weekly Tech Show", "Somebody", about = "Two people talk about the technology of the week.", origin = Origin.FEED, link = "https://example.com/feed", show = true, genres = listOf("Technology"),
+            tracks = titles.mapIndexed { i, t -> Track("$t - Show ${i + 1}", "https://example.com/$i.mp3", 11_000.0 + i * 700, file = if (i == 3) "3.mp3" else null, guid = "g$i", day = day + i * 604_800L) }))
+        model.library.progress("wan") { copy(spot = Spot(3, 4_000_000), heard = Long.MAX_VALUE, places = mapOf("g3" to 4_000_000L, "g1" to 900_000L), done = setOf("g2")) }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h900dp-night-xhdpi") fun `a talk show and its episodes`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK)); talk()
+        show()
+        shot("show_listen")
+        rule.onAllNodesWithText("A Weekly Tech Show").onFirst().performClick()
+        shot("show_top")
+        rule.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasText("Our Holiday Party", substring = true))
+        shot("show")
+        rule.onNodeWithContentDescription("More: This Is Worse Than We Thought - Show 3").performClick()
+        rule.onNodeWithText("Mark as not heard").performClick()
+        rule.waitForIdle()
+        assertTrue(model.library.now.progress["wan"]!!.done.isEmpty())
+        rule.onNodeWithContentDescription("Open the player: A Weekly Tech Show").performClick()
+        rule.onNodeWithText("Episodes").performClick()
+        shot("show_panel")
+        model.library.remove("wan")
+    }
+
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-night-xhdpi") fun `a talk show on an unfolded phone`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK)); talk()
+        show()
+        rule.onAllNodesWithText("A Weekly Tech Show").onFirst().performClick()
+        shot("fold_show")
+        rule.onNodeWithContentDescription("Open the player: A Weekly Tech Show").performClick()
+        shot("fold_show_player")
+        model.library.remove("wan")
     }
 
     private fun middle(name: String) {

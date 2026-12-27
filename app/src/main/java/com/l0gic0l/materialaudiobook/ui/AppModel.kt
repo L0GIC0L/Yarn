@@ -22,6 +22,7 @@ import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.data.SourceKind
 import com.l0gic0l.materialaudiobook.data.Song
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.data.UiPrefs
 import com.l0gic0l.materialaudiobook.ui.settings.reset
 import com.l0gic0l.materialaudiobook.source.Hit
@@ -337,7 +338,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun add(book: Book) {
         val new = library.now.book(book.id) == null
         library.add(book)
-        if (new && library.now.prefs.downloadOnAdd && !book.onDevice && book.tracks.isNotEmpty()) download(book)
+        if (new && library.now.prefs.downloadOnAdd && !book.isShow && !book.onDevice && book.tracks.isNotEmpty()) download(book)
         if (new) catchUp(book.id)
     }
 
@@ -376,9 +377,30 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun finish(books: List<Book>, done: Boolean) = books.forEach { b -> library.progress(b.id) { if (done) copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) else copy(finished = false, heard = 0) } }
 
-    fun download(book: Book) {
+    fun download(book: Book, one: Track? = null) {
         if (library.now.book(book.id) == null) library.add(book)
-        app.downloads.start(book.id, library.now.prefs.wifiOnly)
+        // All of a show would fill the phone.
+        val track = one ?: if (book.isShow) book.tracks.getOrNull(library.now.of(book).entry(book).track) else null
+        app.downloads.start(book.id, library.now.prefs.wifiOnly, track?.key)
+    }
+
+    /** When the feed of a show was asked last, by its id. */
+    private val asked = HashMap<String, Long>()
+
+    /** Looks for new episodes when the person opens a show, without a word. */
+    fun refresh(id: String) {
+        val book = library.now.book(id)?.takeIf { it.origin == Origin.FEED && it.link.isNotEmpty() } ?: return
+        if (book.show == false || System.currentTimeMillis() - (asked[id] ?: 0) < 15 * 60_000) return
+        asked[id] = System.currentTimeMillis()
+        scope.launch { runCatching { EpisodesWorker.look(app, book) }; library.change(id) { copy(fresh = 0) } }
+    }
+
+    fun heard(book: Book, track: Track, done: Boolean) = library.progress(book.id) { if (done) heard(track) else copy(done = this.done - track.key) }
+
+    fun deleteEpisode(book: Book, track: Track) {
+        // The player reads the file until it is told of the address.
+        if (player.now.value.book == book.id) player.close(book.id)
+        library.deleteDownload(book.id, book.tracks.indexOfFirst { it.key == track.key })
     }
 
     fun deleteDownloads(book: Book) {
@@ -388,7 +410,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Asks a feed for new episodes. */
-    fun renew(book: Book) = work("Looking for new parts") {
+    fun renew(book: Book) = work(if (book.isShow) "Looking for episodes" else "Looking for new parts") {
         val more = EpisodesWorker.look(app, book)
         library.change(book.id) { copy(fresh = 0) }
         tell(if (more > 0) "$more new" else "Nothing new")

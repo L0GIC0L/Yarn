@@ -51,15 +51,16 @@ class Downloads(private val context: Context) {
     internal val going = MutableStateFlow<Map<String, Fetching>>(emptyMap())
     val state: StateFlow<Map<String, Fetching>> = going.asStateFlow()
 
-    fun start(id: String, wifiOnly: Boolean) {
+    /** Fetches a book, or only its track [one]. Of a show it is always one. */
+    fun start(id: String, wifiOnly: Boolean, one: String? = null) {
         going.update { it + (id to Fetching()) }
         WorkManager.getInstance(context).cancelUniqueWork("ahead-$id")
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id)).addTag(BOOK)
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id, ONE to one)).addTag(BOOK)
             .setConstraints(constraints(AudiobookApp.of(context).library.now.book(id), wifiOnly))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
         // Android only starts work at once that waits for nothing but the network.
         request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-        WorkManager.getInstance(context).enqueueUniqueWork("book-$id", ExistingWorkPolicy.REPLACE, request.build())
+        WorkManager.getInstance(context).enqueueUniqueWork("book-$id", if (one != null) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, request.build())
     }
 
     /** Fetches the parts of a book that come next, without a word, where the whole book is not on its way already. */
@@ -87,6 +88,7 @@ class Downloads(private val context: Context) {
     companion object { 
         internal const val BOOK = "book"
         internal const val AHEAD = "ahead"
+        internal const val ONE = "one"
 
         /** The tracks to fetch so that the one at [at] and [n] after it are there. */
         internal fun wanted(book: Book, at: Int, n: Int): List<Int> = if (n == 0) emptyList() else (at..at + n).filter { i -> book.tracks.getOrNull(i)?.onDevice == false }
@@ -97,6 +99,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private val app get() = AudiobookApp.of(applicationContext)
     private val id = params.inputData.getString(Downloads.BOOK).orEmpty()
     private val ahead = params.inputData.getBoolean(Downloads.AHEAD, false)
+    private val one = params.inputData.getString(Downloads.ONE)
 
     override suspend fun doWork(): Result {
         val book = app.library.now.book(id) ?: return Result.failure()
@@ -110,10 +113,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val copies = withContext(Dispatchers.IO) { app.library.copiesOf(book) }
             for ((i, track) in book.tracks.withIndex()) {
                 if (track.onDevice && (track.file == null || copies[i] != null)) continue
+                if (one != null && track.key != one) continue
                 // The person listens on meanwhile, so what is wanted is asked each time.
                 if (ahead && i !in app.library.now.let { s -> Downloads.wanted(s.book(id) ?: book, s.of(book).spot.track, s.prefs.ahead) }) continue
                 fun part(p: Float) {
-                    tell(Fetching((i + p) / book.tracks.size, waiting = false))
+                    tell(Fetching(if (one != null) p else (i + p) / book.tracks.size, waiting = false))
                 }
                 part(0f)
                 // Named by its address too, as parts can be put in another order later.
@@ -124,7 +128,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 val kept = if (tree.isEmpty()) file.name else withContext(Dispatchers.IO) { moveOut(file, tree, "%02d %s".format(i + 1, track.title)) }
                 app.library.change(id) {
                     // The feed may have changed meanwhile, so the track is found by its address.
-                    val at = tracks.indexOfFirst { it.url == track.url }
+                    val at = tracks.indexOfFirst { it.key == track.key }
                     val inside = tags?.marks.orEmpty().takeIf { it.size > 1 && marks.none { m -> m.track == at } }.orEmpty()
                     if (at < 0) this else copy(
                         tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = kept, bytes = bytes, ahead = ahead, seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },

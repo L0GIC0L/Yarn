@@ -37,6 +37,7 @@ A page without audio still gives the title, author, description and cover. Then 
 
 - Speed for each book, skip silence, even volume, voice boost, an equalizer, chapters, bookmarks with notes that can be shared.
 - Rain, storm, waves, a stream, wind, fire, crickets or plain noise behind the book. The nature sounds are [real recordings](docs/SOUNDS.md), mixed anew all the time so that no loop is heard.
+- Podcasts of every kind: the newest episode first, an own place and a mark for each, single downloads, and word of new ones.
 - Music beside the book, from YouTube, a link or files on the phone, with its own volume and shuffle.
 - A sleep timer that fades out, stops at the end of a chapter, and starts again when you shake the phone.
 - At bedtime the timer starts by itself, between the hours you set.

@@ -103,7 +103,9 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
     /** Adds a book, or what is new in one that is there already. Its downloads stay. */
     fun add(book: Book, at: Long = System.currentTimeMillis()) = shelf.update { s ->
         val old = s.book(book.id)
-        if (old == null) s.copy(books = s.books + book.copy(added = at).placed()) else s.copy(books = s.books.map { if (it.id == book.id) old.renewed(book) else it }, progress = s.progress.moved(old, book))
+        if (old == null) return@update s.copy(books = s.books + book.copy(added = at).placed())
+        val new = old.renewed(book)
+        s.copy(books = s.books.map { if (it.id == book.id) new else it }, progress = s.progress.moved(old, new))
     }
 
     fun change(id: String, change: Book.() -> Book) = shelf.update { s -> s.copy(books = s.books.map { if (it.id == id) it.change() else it }) }
@@ -147,6 +149,13 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         if (old.isEmpty()) return
         dropCopies(book, old)
         change(id) { copy(tracks = tracks.map { t -> if (old.any { it.url == t.url }) t.copy(file = null, bytes = 0, ahead = false) else t }) }
+    }
+
+    /** Deletes the downloaded copy of one track. */
+    fun deleteDownload(id: String, track: Int) {
+        val book = now.book(id) ?: return
+        dropCopies(book, listOfNotNull(book.tracks.getOrNull(track)))
+        changeTrack(id, track) { copy(file = null, bytes = 0, ahead = false) }
     }
 
     /** Deletes the downloaded copies of [tracks] of [book]. */
@@ -226,21 +235,39 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
 private val String.isOutside get() = startsWith("content:")
 
 /** This book in the series its title names, unless it is in one already. */
-private fun Book.placed(): Book = if (series.isNotEmpty()) this else Series.of(title)?.let { copy(series = it.name, number = it.number) } ?: this
+private fun Book.placed(): Book = if (series.isNotEmpty() || isShow) this else Series.of(title)?.let { copy(series = it.name, number = it.number) } ?: this
 
 /** This book without its downloads. */
 private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file = null, bytes = 0, ahead = false) })
 
+/** Finds the track of this list that a feed now tells of anew: by its name there, by its address, or by the address without what the server adds to it. */
+internal fun List<Track>.twins(): (Track) -> Track? {
+    fun bare(t: Track) = t.url.substringBefore('?')
+    val names = filter { it.guid.isNotEmpty() }.associateBy { it.guid }
+    val urls = associateBy { it.url }
+    val bare = filter { it.guid.isEmpty() }.groupBy(::bare).filterValues { it.size == 1 }
+    return { t -> names[t.guid] ?: urls[t.url] ?: bare[bare(t)]?.single()?.takeIf { t.guid.isNotEmpty() } }
+}
+
 /** This book with the tracks of [new], which may have more of them. What is known about a track that stays is kept. */
 private fun Book.renewed(new: Book): Book {
-    val old = tracks.associateBy { it.url }
-    return new.copy(added = added, folder = folder, shelves = shelves, fresh = fresh, series = series.ifEmpty { new.series }, number = if (series.isEmpty()) new.number else number, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, ahead = o.ahead, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
+    val twin = tracks.twins()
+    val show = show ?: new.show
+    val fresh = new.tracks.map { t -> twin(t)?.let { o -> o to t.copy(file = o.file, bytes = o.bytes, ahead = o.ahead, seconds = if (o.file != null && o.seconds > 0 || t.seconds <= 0) o.seconds else t.seconds) } ?: (null to t) }
+    // Feeds of shows let go of old episodes. Here they stay, and so do the numbers of all others.
+    val all = if (show == true) { val now = fresh.filter { it.first != null }.associate { it.first!!.url to it.second }; tracks.map { now[it.url] ?: it } + fresh.filter { it.first == null }.map { it.second } } else fresh.map { it.second }
+    val at = fresh.mapNotNull { (o, t) -> o?.let { it.url to all.indexOf(t) } }.toMap() + if (show == true) tracks.withIndex().associate { (i, t) -> t.url to i } else emptyMap()
+    return new.copy(
+        added = added, folder = folder, shelves = shelves, fresh = this.fresh, show = show, series = series.ifEmpty { new.series }, number = if (series.isEmpty()) new.number else number, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, tracks = all,
+        marks = new.marks.ifEmpty { marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) },
+    )
 }
 
 /** Where tracks moved, because a feed put new ones in front, places in the book move with them. */
 private fun Map<String, Progress>.moved(old: Book, new: Book): Map<String, Progress> {
     val p = this[old.id] ?: return this
-    val to = new.tracks.withIndex().associate { (i, t) -> t.url to i }
+    val twin = old.tracks.twins()
+    val to = new.tracks.withIndex().mapNotNull { (i, t) -> twin(t)?.let { it.url to i } }.toMap()
     fun Spot.moved() = old.tracks.getOrNull(track)?.let { to[it.url] }?.let { copy(track = it) } ?: Spot(track.coerceIn(0, (new.tracks.size - 1).coerceAtLeast(0)), at)
     return this + (old.id to p.copy(spot = p.spot.moved(), bookmarks = p.bookmarks.map { it.copy(spot = it.spot.moved()) }, trail = p.trail.map { it.copy(spot = it.spot.moved()) }))
 }

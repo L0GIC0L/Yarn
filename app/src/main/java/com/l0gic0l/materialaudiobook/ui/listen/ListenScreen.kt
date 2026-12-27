@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
+import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
@@ -104,7 +105,7 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit,
                 if (current.size > 1) item("more") { Strip("Pick up again", current.drop(1).take(12), shelf, Modifier.arriving(2), onBook) }
                 val new = shelf.books.filter { shelf.of(it).heard == 0L }.sortedByDescending { it.added }.take(12)
                 if (new.isNotEmpty()) item("new") { Strip("Waiting for you", new, shelf, Modifier.arriving(3), onBook) }
-                val done = shelf.books.filter { shelf.of(it).finished }.sortedByDescending { shelf.of(it).heard }.take(12)
+                val done = shelf.books.filter { shelf.of(it).finished && !it.isShow }.sortedByDescending { shelf.of(it).heard }.take(12)
                 if (done.isNotEmpty()) item("done") { Strip("Finished", done, shelf, Modifier.arriving(4), onBook) }
             }
         }
@@ -139,7 +140,7 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(book.chapters.getOrNull(book.chapterAt(p.spot))?.title.orEmpty(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     LinearWavyProgressIndicator({ p.part(book) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = scheme.primary, trackColor = scheme.primary.copy(alpha = 0.22f), amplitude = { if (playing) 1f else 0f })
-                    Text(if (book.length > 0) "${span(book.length - book.elapsed(p.spot))} left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall)
+                    Text(book.left(p.spot)?.let { "${span(it)} left" } ?: "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.width(18.dp))
                 Surface({ tick(); onPlay() }, Modifier.size(72.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, shape = rememberMorphingShape(if (playing) MaterialShapes.Cookie9Sided else MaterialShapes.Circle), color = scheme.primary, contentColor = scheme.onPrimary) {

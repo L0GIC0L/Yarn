@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
 import com.l0gic0l.materialaudiobook.data.ShelfSort
+import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.source.Series
 import com.l0gic0l.materialaudiobook.ui.AppModel
@@ -347,7 +348,7 @@ private fun Line(pile: Pile, shelf: Shelf, numbered: Boolean, chosen: Boolean?, 
             Covers(pile, Modifier.size(64.dp), corner(18.dp), 4)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(label(pile, numbered), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val left = if (p.started && book.length > 0) "${span(book.length - book.elapsed(p.spot))} left" else if (p.finished) "Finished" else span(book.length).takeIf { book.length > 0 }
+                val left = if (p.started && book.left(p.spot) != null) "${span(book.left(p.spot) ?: 0)} left" else if (p.finished) "Finished" else if (book.isShow) "${book.tracks.size} episodes" else span(book.length).takeIf { book.length > 0 }
                 Text(if (one) listOfNotNull(book.author.ifEmpty { null }, left).joinToString(" \u00B7 ").ifEmpty { book.origin.label } else about(pile, shelf), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val part = if (one) p.part(book) else 0f
                 if (part > 0f && part < 1f) LinearWavyProgressIndicator({ part }, Modifier.fillMaxWidth().padding(top = 8.dp), amplitude = { 0f })

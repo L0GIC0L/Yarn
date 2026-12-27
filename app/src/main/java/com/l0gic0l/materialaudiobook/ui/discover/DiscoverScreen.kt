@@ -74,6 +74,7 @@ import com.l0gic0l.materialaudiobook.source.Genre
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Order
 import com.l0gic0l.materialaudiobook.source.Place
+import com.l0gic0l.materialaudiobook.source.Podcasts
 import com.l0gic0l.materialaudiobook.source.Tongue
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.components.Cover
@@ -173,7 +174,8 @@ private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBo
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // YouTube and Apple sort by what fits best.
                 if (place != Place.YOUTUBE && place != Place.PODCASTS) item("order") { OrderChip(wish.order) { model.search(wish.copy(order = it)) } }
-                if (place != Place.GUTENBERG) items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
+                if (place == Place.PODCASTS) items(Podcasts.TOPICS) { t -> val on = t.equals(wish.words.trim(), ignoreCase = true); FilterChip(on, { model.search(wish.copy(words = if (on) "" else t)) }, { Text(t) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp)) }
+                else if (place != Place.GUTENBERG) items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
             }
         }
         if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
@@ -238,7 +240,7 @@ internal fun HitTile(hit: Hit, modifier: Modifier = Modifier, number: Int? = nul
                 if (number != null) Surface(Modifier.align(Alignment.TopEnd).padding(10.dp).size(34.dp), shape = corner(17.dp), color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)) { Box(contentAlignment = Alignment.Center) { if (chosen) Text("$number", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) } }
             }
             Text(hit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
-            Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }, "${hit.parts} parts".takeIf { hit.parts > 1 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
+            Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }, "${hit.parts} ${if (hit.origin == Origin.FEED) "episodes" else "parts"}".takeIf { hit.parts > 1 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
         }
     }
 }

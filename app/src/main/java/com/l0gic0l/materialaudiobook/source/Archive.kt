@@ -34,7 +34,7 @@ enum class Tongue(val label: String, internal val words: String) {
 
 /** Where to look for books. */
 enum class Place(val label: String, val about: String) {
-    LIBRIVOX("LibriVox", "Read by volunteers"), YOUTUBE("YouTube", "Long readings"), GUTENBERG("Gutenberg", "Read by a computer voice"), PODCASTS("Podcasts", "Books in parts and audio dramas"), RADIO("Radio plays", "Old ones, from the Internet Archive")
+    LIBRIVOX("LibriVox", "Read by volunteers"), YOUTUBE("YouTube", "Long readings"), GUTENBERG("Gutenberg", "Read by a computer voice"), PODCASTS("Podcasts", "Shows and audio dramas"), RADIO("Radio plays", "Old ones, from the Internet Archive")
 }
 
 /** What to look for. With [free], YouTube shows only what is under a Creative Commons license. */

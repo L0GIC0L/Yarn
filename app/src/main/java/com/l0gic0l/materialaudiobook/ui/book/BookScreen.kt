@@ -88,6 +88,7 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.source.Parts
 import com.l0gic0l.materialaudiobook.source.Torrents
@@ -120,7 +121,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
     val now by model.player.now.collectAsStateWithLifecycle()
     val fetching by model.app.downloads.state.collectAsStateWithLifecycle()
     val preview = model.previews[id]
-    LaunchedEffect(id) { model.catchUp(id) }
+    LaunchedEffect(id) { model.catchUp(id); model.refresh(id) }
     val mine = shelf.book(id)
     val book = mine ?: preview?.book
     val title = book?.title ?: preview?.hit?.title ?: ""
@@ -143,8 +144,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                     DropdownMenu(menu, { menu = false }, shape = corner(20.dp)) {
                         @Composable fun entry(words: String, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { menu = false; act() })
                         if (mine != null) {
-                            entry(if (shelf.of(mine).finished) "Mark as not finished" else "Mark as finished") { model.library.progress(id) { if (finished) copy(finished = false, heard = 0) else copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) } }
-                            if (shelf.of(mine).started) entry("Start over") { model.play(mine, Spot()) }
+                            if (!mine.isShow) entry(if (shelf.of(mine).finished) "Mark as not finished" else "Mark as finished") { model.library.progress(id) { if (finished) copy(finished = false, heard = 0) else copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) } }
+                            if (shelf.of(mine).started && !mine.isShow) entry("Start over") { model.play(mine, Spot()) }
                             entry("Edit title and author") { editing = true }
                             entry("Series") { placing = true }
                             entry("Categories") { collecting = true }
@@ -154,7 +155,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             entry("Add audio files") { choose() }
                             // A feed or a server has its own order.
                             if (mine.tracks.size > 1 && mine.origin != Origin.FEED && mine.origin != Origin.SERVER) entry("Arrange the parts") { model.arrange(mine) }
-                            if (mine.origin == Origin.FEED) entry("Look for new parts") { model.renew(mine) }
+                            if (mine.origin == Origin.FEED) { entry(if (mine.isShow) "Look for episodes" else "Look for new parts") { model.renew(mine) }; entry(if (mine.isShow) "Treat as a book" else "Treat as a podcast") { model.library.change(id) { copy(show = !isShow) } } }
                             if (mine.tracks.any { it.file != null }) entry("Delete the download (${megabytes(mine.bytes)})") { model.deleteDownloads(mine) }
                         }
                         if (book.link.startsWith("http")) {
@@ -182,12 +183,15 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                     if (p.bookmarks.isNotEmpty()) {
                         item("marks") { Title("Bookmarks") }
                         itemsIndexed(p.bookmarks.sortedBy { book.elapsed(it.spot) }, key = { _, m -> "m${m.made}" }) { i, m ->
-                            Entry(m.words(book), clock(if (book.length > 0) book.elapsed(m.spot) else m.spot.at), i, p.bookmarks.size, false, { Icon(if (m.quote.isEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.FormatQuote, null, tint = scheme.tertiary) }, trailing = {
+                            Entry(m.words(book), clock(if (book.length > 0 && !book.isShow) book.elapsed(m.spot) else m.spot.at), i, p.bookmarks.size, false, { Icon(if (m.quote.isEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.FormatQuote, null, tint = scheme.tertiary) }, trailing = {
                                 IconButton({ model.library.progress(id) { copy(bookmarks = bookmarks - m) } }) { Icon(Icons.Rounded.Close, "Remove this bookmark") }
                             }) { model.play(book, m.spot); onPlayer() }
                         }
                     }
-                    if (book.tracks.isNotEmpty()) {
+                    if (book.isShow) {
+                        item("parts") { Title(if (book.tracks.size == 1) "1 episode" else "${book.tracks.size} episodes") }
+                        episodes(model, book, p, if (p.started) p.spot.track else -1) { n -> model.play(book, p.spotIn(book, n)); onPlayer() }
+                    } else if (book.tracks.isNotEmpty()) {
                         val here = if (p.started) book.chapterAt(p.spot) else -1
                         item("parts") { Title(if (book.chapters.size == 1) "1 chapter" else "${book.chapters.size} chapters") }
                         itemsIndexed(book.chapters, key = { i, _ -> i }) { i, c ->
@@ -229,7 +233,7 @@ private fun Top(cover: String?, title: String, author: String, book: Book?, play
             if (book.narrator.isNotEmpty()) Text("Read by ${book.narrator}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             if (book.series.isNotEmpty()) Text(if (book.number != null) "${book.series}, book ${Series.written(book.number)}" else book.series, style = MaterialTheme.typography.titleSmall, color = scheme.tertiary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (w in listOfNotNull(span(book.length).takeIf { book.length > 0 }, book.origin.label) + book.genres.take(3)) Surface(shape = corner(12.dp), color = scheme.secondaryContainer) { Text(w, style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
+                for (w in listOfNotNull(span(book.length).takeIf { book.length > 0 && !book.isShow }, if (book.isShow) "Podcast" else book.origin.label) + book.genres.take(3)) Surface(shape = corner(12.dp), color = scheme.secondaryContainer) { Text(w, style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
             }
         }
     }
@@ -248,16 +252,16 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
         }
         Button({ if (playing) model.player.toggle() else { model.play(book); onPlayer() } }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
             Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(28.dp))
-            Text(if (playing) "Pause" else if (p.finished) "Listen again" else if (p.started) "Continue" else "Listen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+            Text(if (playing) "Pause" else if (book.isShow && !p.started) "Latest episode" else if (p.finished) "Listen again" else if (p.started) "Continue" else "Listen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
         }
         if (p.started) Column(Modifier.padding(horizontal = 6.dp)) {
             LinearWavyProgressIndicator({ p.part(book) }, Modifier.fillMaxWidth().padding(top = 6.dp), amplitude = { if (playing) 1f else 0f })
-            Text(if (book.length > 0) "${(p.part(book) * 100).toInt()}% heard, ${span(book.length - book.elapsed(p.spot))} left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            Text(if (book.isShow) listOfNotNull(book.tracks.getOrNull(p.spot.track)?.title, book.left(p.spot)?.let { "${span(it)} left" }).joinToString(" \u00B7 ") else if (book.length > 0) "${(p.part(book) * 100).toInt()}% heard, ${span(book.length - book.elapsed(p.spot))} left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         if (busy != null) WorkButton(model, "", false) { }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!mine) FilledTonalButton({ model.add(book); model.tell("Added to your library") }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.LibraryBooks, null, Modifier.size(20.dp)); Text("Add", modifier = Modifier.padding(start = 8.dp)) }
-            if (!book.onDevice && (fetching == null || fetching.trouble != null)) {
+            if (!book.isShow && !book.onDevice && (fetching == null || fetching.trouble != null)) {
                 FilledTonalButton({ onDownload(book) }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(20.dp)); Text("Download", modifier = Modifier.padding(start = 8.dp)) }
             }
         }

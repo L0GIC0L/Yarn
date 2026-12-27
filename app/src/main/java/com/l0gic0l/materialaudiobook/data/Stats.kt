@@ -26,7 +26,7 @@ class Stats(private val shelf: Shelf, private val today: LocalDate) {
     /** When the person will have finished [book], if they go on like this and hear only it. Null when that can't be told. */
     fun ends(book: Book): LocalDate? {
         val p = shelf.of(book)
-        if (pace < 60 || book.length == 0L || p.finished) return null
+        if (pace < 60 || book.length == 0L || book.isShow || p.finished) return null
         val left = (book.length - book.elapsed(p.spot)) / 1000.0 / (p.speed ?: shelf.prefs.speed)
         return today.plusDays(ceil(left / pace).toLong().coerceIn(0, 3650))
     }

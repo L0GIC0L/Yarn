@@ -22,7 +22,13 @@ data class Track(
     val page: Boolean = false,
     /** The copy came by itself ahead of listening, and goes again after it. */
     val ahead: Boolean = false,
+    /** What a feed calls the episode. It stays when the address changes. */
+    val guid: String = "",
+    /** When a feed brought it, in seconds since 1970; 0 where it does not say. */
+    val day: Long = 0,
 ) {
+    /** What it goes by in the [Progress] of a show. */
+    val key: String get() = guid.ifEmpty { url }
     val onDevice: Boolean get() = file != null || url.startsWith("content:") || url.startsWith("file:")
 }
 
@@ -58,7 +64,11 @@ data class Book(
     val fresh: Int = 0,
     /** The categories the person put it in. */
     val shelves: List<String> = emptyList(),
+    /** A podcast whose episodes stand for themselves, and not a book in parts. Null while nobody has said. */
+    val show: Boolean? = null,
 ) {
+    val isShow: Boolean get() = show == true
+
     val chapters: List<Chapter> by lazy {
         val inside = marks.groupBy { it.track }
         tracks.flatMapIndexed { i, t -> inside[i]?.sortedBy { it.at } ?: listOf(Chapter(t.title, i)) }
@@ -121,13 +131,39 @@ data class Progress(
     val bookmarks: List<Bookmark> = emptyList(),
     /** Where the person began to listen lately, the newest first. */
     val trail: List<Bookmark> = emptyList(),
+    /** Where the person is in each episode of a show, in ms, and the episodes heard to their end; by [Track.key]. */
+    val places: Map<String, Long> = emptyMap(),
+    val done: Set<String> = emptySet(),
 ) {
     val started: Boolean get() = heard > 0 && !finished
+
+    /** Where to go on in track [n] of [book]. */
+    fun spotIn(book: Book, n: Int): Spot = Spot(n, book.tracks.getOrNull(n)?.key?.takeIf { book.isShow && it !in done }?.let { places[it] } ?: 0)
+
+    /** Where to go on in [book]. A show begins with its newest episode. */
+    fun entry(book: Book): Spot = when {
+        !book.isShow -> if (finished) Spot() else spot
+        started && book.tracks.getOrNull(spot.track)?.key !in done -> spot
+        else -> spotIn(book, book.tracks.indexOfLast { it.key !in done }.takeIf { it >= 0 } ?: (book.tracks.size - 1).coerceAtLeast(0))
+    }
+
+    /** The person is at [at] in a show. The last words of an episode are mostly thanks, so it counts as heard there. */
+    fun reached(book: Book, at: Spot): Progress {
+        val t = book.tracks.getOrNull(at.track) ?: return this
+        val left = t.seconds * 1000 - at.at
+        return if (t.seconds > 300 && left < 60_000) heard(t) else copy(places = places + (t.key to at.at), done = done - t.key)
+    }
+    fun heard(t: Track): Progress = copy(places = places - t.key, done = done + t.key)
 }
+
+/** What is left from [spot] on, in ms: of the book, or of the episode of a show. Null when that can't be told. */
+fun Book.left(spot: Spot): Long? =
+    if (isShow) tracks.getOrNull(spot.track)?.seconds?.takeIf { it > 0 }?.let { ((it * 1000).toLong() - spot.at).coerceAtLeast(0) } else if (length > 0) length - elapsed(spot) else null
 
 /** How much of [book] has been heard, from 0 to 1. Without lengths, tracks are counted. */
 fun Progress.part(book: Book): Float = when {
     finished -> 1f
+    book.isShow -> book.tracks.getOrNull(spot.track)?.seconds?.takeIf { it > 0 }?.let { (spot.at / 1000.0 / it).toFloat().coerceIn(0f, 1f) } ?: 0f
     book.length > 0 -> (book.elapsed(spot).toFloat() / book.length).coerceIn(0f, 1f)
     book.tracks.isEmpty() -> 0f
     else -> (spot.track.toFloat() / book.tracks.size).coerceIn(0f, 1f)

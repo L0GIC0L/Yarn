@@ -55,6 +55,42 @@ class LibraryTest {
         assertFalse("secret" in l.backup())
     }
 
+    private fun episode(n: Int, address: String = "https://a/$n.mp3?updated=1", guid: String = "g$n") = Track("E$n", address, 6000.0, guid = guid, day = n * 86_400L)
+
+    @Test fun `each episode of a show has its own place`() {
+        val b = Book("s", "Show", tracks = List(4) { episode(it) }, show = true)
+        // It begins with the newest, and goes on where the person was.
+        assertEquals(Spot(3), Progress().entry(b))
+        val p = Progress(Spot(1), heard = 1).reached(b, Spot(1, 90_000)).reached(b, Spot(3, 5_000))
+        assertEquals(Spot(1, 90_000), p.spotIn(b, 1))
+        assertEquals(Spot(3, 5_000), p.spotIn(b, 3))
+        assertEquals(Spot(1), p.entry(b).copy(at = 0))
+        // The thanks at the end need not be heard.
+        val done = p.reached(b, Spot(3, 5_950_000))
+        assertTrue("g3" in done.done)
+        assertEquals(Spot(3), done.spotIn(b, 3))
+        assertEquals(Spot(2), done.copy(spot = Spot(3, 5_950_000)).entry(b))
+        assertEquals(0.5f, Progress(Spot(1, 3_000_000), heard = 1).part(b))
+        assertEquals(3_000_000L, b.left(Spot(1, 3_000_000)))
+    }
+
+    @Test fun `a show keeps its old episodes and its places when the feed moves on`() = runTest {
+        val l = library()
+        // As an earlier version of the app has written it down: without names, and nobody has said that it is a show.
+        l.add(Book("s", "Show", tracks = List(3) { episode(it, guid = "").copy(file = "$it.mp3") }))
+        l.progress("s") { copy(spot = Spot(1, 7), heard = 1) }
+        l.add(Book("s", "Show", tracks = List(3) { episode(it + 1, "https://a/${it + 1}.mp3?updated=2") }, show = true))
+        val b = l.now.books[0]
+        assertEquals(listOf("E0", "E1", "E2", "E3"), b.tracks.map { it.title })
+        assertEquals(listOf("0.mp3", "1.mp3", "2.mp3", null), b.tracks.map { it.file })
+        assertEquals("https://a/1.mp3?updated=2", b.tracks[1].url)
+        assertEquals(Spot(1, 7), l.now.of(b).spot)
+        // The person knows better.
+        l.change("s") { copy(show = false) }
+        l.add(b.copy(show = true))
+        assertEquals(false, l.now.books[0].show)
+    }
+
     @Test fun `new episodes in front do not move the place`() = runTest {
         val l = library()
         l.add(book("1", "2"))

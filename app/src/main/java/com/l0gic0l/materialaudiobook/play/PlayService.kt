@@ -158,7 +158,7 @@ class PlayService : MediaLibraryService() {
 
         /** Loads the book the way the app does, and tells the session the same. */
         private fun resume(book: Book, to: Spot? = null, load: Boolean = true): MediaSession.MediaItemsWithStartPosition {
-            val at = to ?: app.library.now.of(book).let { if (it.finished) Spot() else it.spot }
+            val at = to ?: app.library.now.of(book).entry(book)
             if (load) app.player.open(book, at, play = false)
             return MediaSession.MediaItemsWithStartPosition(app.player.itemsOf(book), at.track, at.at)
         }

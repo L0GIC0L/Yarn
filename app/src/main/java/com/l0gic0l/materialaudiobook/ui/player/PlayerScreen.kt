@@ -93,7 +93,10 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.data.left
+import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.play.Now
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.adaptive.HingeSplit
@@ -101,6 +104,7 @@ import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
 import com.l0gic0l.materialaudiobook.ui.adaptive.Room
 import com.l0gic0l.materialaudiobook.ui.adaptive.currentFold
 import com.l0gic0l.materialaudiobook.ui.clock
+import com.l0gic0l.materialaudiobook.ui.dayOf
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.WavySeekBar
 import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
@@ -167,7 +171,7 @@ fun MiniPlayer(model: AppModel, onOpen: () -> Unit) {
                     }
                     IconButton({ tick(); if (now.book == book.id) model.player.skip(-model.library.now.prefs.back) }) { Icon(Icons.Rounded.Replay, "Skip back") }
                     Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                        val part = if (book.length > 0) (book.elapsed(spot).toFloat() / book.length).coerceIn(0f, 1f) else 0f
+                        val part = Progress(spot).part(book)
                         CircularWavyProgressIndicator({ part }, Modifier.size(52.dp), color = scheme.primary, trackColor = scheme.primary.copy(alpha = 0.2f), amplitude = { if (playing) 1f else 0f })
                         IconButton({ tick(); model.player.toggle() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
                     }
@@ -236,7 +240,7 @@ internal fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, on
             val left by model.player.leftAt.collectAsStateWithLifecycle()
             Box(Modifier.align(Alignment.Center).padding(horizontal = 100.dp)) {
                 if (left != null) FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }, contentPadding = PaddingValues(horizontal = 16.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Fitting("Go back", Modifier.padding(start = 8.dp)) }
-                else Fitting(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall)
+                else Fitting(book.left(spot)?.let { "${span((it / if (prefs.realTime) now.speed else 1f).toLong())} left" } ?: "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall)
             }
             Row(Modifier.align(Alignment.CenterEnd)) {
                 IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
@@ -282,7 +286,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
     val chapter = book.chapters.getOrNull(index)
     val end = book.chapterEnd(index) ?: model.player.exo.duration.takeIf { it > 0 && now.book == book.id }
     // The bar is the chapter, or all of the book.
-    val whole = prefs.wholeBar && book.length > 0
+    val whole = prefs.wholeBar && book.length > 0 && !book.isShow
     val length = if (whole) book.length else if (end != null && chapter != null) (end - chapter.at).coerceAtLeast(1) else 0
     val inside = if (whole) book.elapsed(spot) else spot.at - (chapter?.at ?: 0)
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -300,7 +304,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (whole) model.player.jump(book.spotAt((f * length).toLong())) else if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
             Row(Modifier.fillMaxWidth()) {
                 Text(clock(dragged?.let { (it * length).toLong() } ?: inside), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = if (dragged != null) scheme.primary else scheme.onSurfaceVariant)
-                Text("Chapter ${index + 1} of ${book.chapters.size}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                Text(if (book.isShow) dayOf(book.tracks.getOrNull(spot.track)?.day ?: 0) else "Chapter ${index + 1} of ${book.chapters.size}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                 Text(if (length > 0) "-${clock(length - (dragged?.let { (it * length).toLong() } ?: inside))}" else "", Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
@@ -327,7 +331,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             Tool(if (marks > 0) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd, if (marks > 0) "$marks" else "Mark", "Bookmarks", marks > 0, 2) { ready { onPanel(Panel.MARKS) } }
             val beside = prefs.noise != Noise.NONE || prefs.musicOn && prefs.music.isNotEmpty()
             Tool(Icons.Rounded.MusicNote, "Sounds", "Noise and music", beside, 3) { tick(); onPanel(Panel.SOUNDS) }
-            Tool(Icons.AutoMirrored.Rounded.List, "Chapters", "Chapters", false, 4) { ready { onPanel(Panel.CHAPTERS) } }
+            Tool(Icons.AutoMirrored.Rounded.List, if (book.isShow) "Episodes" else "Chapters", if (book.isShow) "Episodes" else "Chapters", false, 4) { ready { onPanel(Panel.CHAPTERS) } }
         }
     }
 }

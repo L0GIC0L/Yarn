@@ -101,14 +101,15 @@ class SourcesTest {
         assertEquals("Anonymous", Archive.authorOf("Anonymous"))
     }
 
-    @Test fun `podcasts that tell stories are found by their feeds`() = runBlocking {
+    @Test fun `podcasts of every kind are found by their feeds`() = runBlocking {
         page("/search", """{"resultCount":3,"results":[
             {"collectionName":"The Magnus Archives","artistName":"Rusty Quill","feedUrl":"https://example.com/magnus","trackCount":200,"artworkUrl600":"https://example.com/a.jpg","genres":["Drama","Podcasts","Fiction"]},
             {"collectionName":"Stock Talk","feedUrl":"https://example.com/stock","genres":["Business","Podcasts"]},{"collectionName":"No feed","genres":["Fiction"]}]}""", "text/javascript; charset=utf-8")
         val podcasts = Podcasts(http, root())
-        val hit = podcasts.search(Wish("magnus", Genre.HORROR, place = Place.PODCASTS)).single()
+        val (hit, talk) = podcasts.search(Wish("magnus", Genre.HORROR, place = Place.PODCASTS))
+        assertEquals("Stock Talk", talk.title)
         assertEquals(Hit(idOf("feed", "https://example.com/magnus"), "The Magnus Archives", "Rusty Quill", null, origin = Origin.FEED, link = "https://example.com/magnus", parts = 200), hit)
-        assertEquals("Horror magnus", asked.last().url.queryParameter("term"))
+        assertEquals("magnus", asked.last().url.queryParameter("term"))
         assertEquals("audio drama", Podcasts.termOf(Wish()))
         assertTrue(podcasts.search(Wish(), 2).isEmpty())
     }
@@ -134,6 +135,23 @@ class SourcesTest {
         assertEquals(root() + "/3.mp3?x=1", b.tracks[1].url)
         assertEquals(60.0, b.tracks[1].seconds, 0.0)
         assertEquals(root() + "/c.jpg", b.cover)
+    }
+
+    @Test fun `a talk show stands in the order of its days, a story in that of its parts`() {
+        fun feed(kind: String, type: String) = """<rss xmlns:itunes="i"><channel><title>Show</title><itunes:type>$type</itunes:type><itunes:category text="$kind"><itunes:category text="Sub"/></itunes:category>
+            <item><title>New</title><guid isPermaLink="false">g2</guid><itunes:episode>1</itunes:episode><pubDate>Sat, 20 Dec 2025 04:00:00 -0000</pubDate><enclosure url="https://a.example/2.mp3?updated=9" type="audio/mpeg"/><itunes:duration>13200</itunes:duration></item>
+            <item><title>Old</title><guid isPermaLink="false">g1</guid><itunes:episode>2</itunes:episode><pubDate>Sat, 13 Dec 2025 04:00:00 -0000</pubDate><enclosure url="https://a.example/1.mp3?updated=8" type="audio/mpeg"/></item></channel></rss>"""
+        page("/talk", feed("Technology", "episodic"), "application/rss+xml")
+        val b = book("/talk")
+        assertEquals(true, b.show)
+        assertEquals(listOf("Old", "New"), b.tracks.map { it.title })
+        assertEquals(listOf("g1", "g2"), b.tracks.map { it.key })
+        assertEquals(1766203200L, b.tracks[1].day)
+        for ((path, text) in listOf("/story" to feed("Fiction", "episodic"), "/serial" to feed("Technology", "serial"))) {
+            page(path, text, "application/rss+xml")
+            assertEquals(false, book(path).show)
+            assertEquals(listOf("New", "Old"), book(path).tracks.map { it.title })
+        }
     }
 
     @Test fun `playlists give their tracks`() {

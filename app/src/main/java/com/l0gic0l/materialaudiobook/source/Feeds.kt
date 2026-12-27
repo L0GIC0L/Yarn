@@ -24,14 +24,17 @@ object Feeds {
             val url = at.resolve(sound.trim())?.toString() ?: return@mapNotNull null
             val season = item.words("itunes:season")?.toIntOrNull() ?: 0
             Episode(
-                Track(item.words("title", "itunes:title")?.plain() ?: nameOf(url), url, secondsOf(item.words("itunes:duration"))),
+                Track(item.words("title", "itunes:title")?.plain() ?: nameOf(url), url, secondsOf(item.words("itunes:duration")), guid = item.words("guid", "id").orEmpty(), day = dayOf(item.words("pubDate", "published", "updated")) ?: 0),
                 item.words("itunes:episode")?.toIntOrNull()?.let { season * 10_000 + it }, dayOf(item.words("pubDate", "published", "updated")),
             )
-        }.distinctBy { it.track.url }
+        }.distinctBy { it.track.url }.distinctBy { it.track.key }
         if (episodes.isEmpty()) throw Trouble("That feed has no audio in it.")
+        // Most feeds do not say what they are, or say it wrongly. Stories are heard from the start all the same.
+        val kinds = channel.all("itunes:category").flatMap { listOf(it) + it.all("itunes:category") }.mapNotNull { it["text"] }.distinct()
+        val show = !channel.words("itunes:type").equals("serial", ignoreCase = true) && kinds.isNotEmpty() && kinds.none { it in Podcasts.STORIES } && "librivox" !in at.host && episodes.all { it.day != null }
         // Podcasts put the newest first; a book is heard from the start.
         val ordered = when {
-            episodes.all { it.number != null } && episodes.distinctBy { it.number }.size == episodes.size -> episodes.sortedBy { it.number }
+            !show && episodes.all { it.number != null } && episodes.distinctBy { it.number }.size == episodes.size -> episodes.sortedBy { it.number }
             episodes.all { it.day != null } && episodes.distinctBy { it.day }.size > 1 -> episodes.withIndex().sortedWith(compareBy({ it.value.day }, { -it.index })).map { it.value }
             else -> episodes
         }
@@ -39,7 +42,7 @@ object Feeds {
         return Book(
             id = idOf("feed", at.toString()), title = channel.words("title")?.plain() ?: at.host, author = (channel.words("itunes:author") ?: channel.first("author")?.words("name"))?.plain().orEmpty(),
             about = channel.words("description", "itunes:summary", "subtitle")?.plain().orEmpty(), cover = cover?.let { at.resolve(it)?.toString() }, origin = Origin.FEED, link = at.toString(),
-            tracks = ordered.map { it.track }, genres = channel.all("itunes:category").mapNotNull { it["text"] }.distinct().take(6),
+            tracks = ordered.map { it.track }, genres = kinds.take(6), show = show,
         )
     }
 

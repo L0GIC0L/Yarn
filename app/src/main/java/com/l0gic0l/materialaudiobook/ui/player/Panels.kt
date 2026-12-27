@@ -77,6 +77,7 @@ import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.play.Now
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.book.Entry
+import com.l0gic0l.materialaudiobook.ui.book.episodes
 import com.l0gic0l.materialaudiobook.ui.clock
 import com.l0gic0l.materialaudiobook.ui.expressive.ConnectedChoice
 import com.l0gic0l.materialaudiobook.ui.expressive.RollingText
@@ -106,6 +107,16 @@ internal fun Heading(text: String) = Text(text, style = MaterialTheme.typography
 
 @Composable
 internal fun Chapters(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) {
+    if (book.isShow) {
+        val p = model.shelf.collectAsStateWithLifecycle().value.of(book)
+        Column {
+            Heading("Episodes")
+            LazyColumn(state = rememberLazyListState((book.tracks.size - spot.track - 2).coerceAtLeast(0)), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                episodes(model, book, p, spot.track) { n -> model.player.jump(p.spotIn(book, n)); onClose() }
+            }
+        }
+        return
+    }
     val here = book.chapterAt(spot)
     val list = rememberLazyListState((here - 2).coerceAtLeast(0))
     Column {
@@ -148,7 +159,7 @@ private fun SleepTimer(model: AppModel, onClose: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val s = sleep
         RollingText(if (s == null) "${prefs.sleepMinutes} min" else s.left?.let { clock(it + 999) } ?: "End of chapter", style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.primary)
-        Text(if (s == null) "until the book stops" else if (prefs.sleepShake && s.left != null) "Shake to restart" else "Good night", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (s == null) "until it stops" else if (prefs.sleepShake && s.left != null) "Shake to restart" else "Good night", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(prefs.sleepMinutes.toFloat(), { v -> val m = (v / 5).roundToInt() * 5; if (m != model.library.now.prefs.sleepMinutes) { tick(); model.prefs { copy(sleepMinutes = m) } } }, Modifier.semantics { contentDescription = "Minutes" }, valueRange = 5f..120f)
         val steps = listOf(10, 15, 30, 45, 60)
         ConnectedChoice(steps.map { "$it" }, steps.indexOf(prefs.sleepMinutes), perRow = 5) { i -> model.prefs { copy(sleepMinutes = steps[i]) } }
@@ -164,7 +175,7 @@ private fun Marks(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) 
     val progress = model.shelf.collectAsStateWithLifecycle().value.of(book)
     val marks = progress.bookmarks.sortedBy { book.elapsed(it.spot) }
     var note by rememberSaveable { mutableStateOf("") }
-    fun time(s: Spot) = clock(if (book.length > 0) book.elapsed(s) else s.at)
+    fun time(s: Spot) = clock(if (book.length > 0 && !book.isShow) book.elapsed(s) else s.at)
     Column(Modifier.imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Heading("Bookmarks") }
