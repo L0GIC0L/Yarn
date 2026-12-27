@@ -261,6 +261,9 @@ folder() {
   tap "Emma" --contains
   scroll_to "Download"
   tap "Download"
+  # Android 13 and later asks once whether the app may tell about its downloads.
+  sleep 2; dump
+  if find_node "to send you notifications" --contains >/dev/null; then tap "Allow"; fi
   for _ in $(seq 1 40); do adb shell find /sdcard/Audiobooks -type f | grep -q . && break; sleep 2; done
   sleep 5
   if adb shell find /sdcard/Audiobooks -type f -size +10k | grep -q "Emma"; then log "ok: the download is in the chosen folder"; else fail "nothing is in the chosen folder"; fi
