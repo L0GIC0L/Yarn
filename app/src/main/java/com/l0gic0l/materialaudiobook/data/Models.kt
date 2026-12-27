@@ -49,7 +49,10 @@ data class Book(
     val torrent: String? = null,
     /** The content:// address of its folder in the one the person chose for downloads. */
     val folder: String? = null,
-    /** The collections the person put it in. */
+    /** The series it is in, empty for none, and its place there; 2.5 comes between two books. */
+    val series: String = "",
+    val number: Double? = null,
+    /** The categories the person put it in. */
     val shelves: List<String> = emptyList(),
 ) {
     val chapters: List<Chapter> by lazy {

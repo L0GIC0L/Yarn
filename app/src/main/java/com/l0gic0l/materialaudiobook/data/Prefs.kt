@@ -4,6 +4,15 @@ import kotlinx.serialization.Serializable
 
 enum class ShelfSort(val label: String) { RECENT("Recently played"), ADDED("Recently added"), TITLE("Title"), AUTHOR("Author"), LENGTH("Length") }
 
+/** How far playing goes back after a pause. */
+enum class Rewind(val label: String, val factor: Float) { LESS("A little", 0.4f), USUAL("Usual", 1f), MORE("A lot", 2.4f) }
+
+/** How wide a cover is in the grid of the library, in dp. */
+enum class CoverSize(val label: String, val wide: Int) { SMALL("Small", 116), MEDIUM("Medium", 156), LARGE("Large", 220) }
+
+/** How strongly the phone has to be shaken, in g. */
+enum class ShakeForce(val label: String, val g: Float) { LIGHT("Light", 1.7f), MEDIUM("Medium", 2.4f), STRONG("Strong", 3.2f) }
+
 enum class StartPage(val label: String) { LISTEN("Listen"), LIBRARY("Library"), DISCOVER("Discover") }
 
 /** Shapes of the sound. [gain] is in dB, by the pitch in Hz. */
@@ -40,13 +49,31 @@ data class UiPrefs(
     val speed: Float = 1f,
     /** After a pause, playing starts a little earlier; the longer the pause, the earlier. */
     val smartRewind: Boolean = true,
+    val rewind: Rewind = Rewind.USUAL,
     val skipSilence: Boolean = false,
+    /** Plays on while another app makes a sound. */
+    val playOver: Boolean = false,
+    /** Stops when the headphones come off. */
+    val unplugPause: Boolean = true,
+    /** The bar of the player is the whole book instead of the chapter. */
+    val wholeBar: Boolean = false,
+    /** Times that are left count the speed. */
+    val realTime: Boolean = true,
+    /** The screen stays on while the player is open. */
+    val awake: Boolean = false,
+    /** Shapes turn behind the cover in the player. */
+    val spin: Boolean = true,
     /** Louder quiet voices, in steps of 3 dB. */
     val boost: Int = 0,
     /** The next and previous buttons of headsets and cars skip seconds instead of files. */
     val headsetSkips: Boolean = true,
     val sleepFade: Boolean = true,
     val sleepShake: Boolean = true,
+    val shake: ShakeForce = ShakeForce.MEDIUM,
+    /** The seconds over which it gets quieter. */
+    val fadeSeconds: Int = 20,
+    /** How many minutes to go back when the timer has stopped the book, as the last of them were not heard. */
+    val sleepBack: Int = 0,
     val sleepMinutes: Int = 30,
     val goalMinutes: Int = 30,
 
@@ -56,6 +83,8 @@ data class UiPrefs(
     val downloadOnAdd: Boolean = false,
     val deleteFinished: Boolean = false,
     val smallFiles: Boolean = false,
+    /** How much of what was streamed is kept, in MB. */
+    val cacheSize: Int = 400,
     /** What SponsorBlock may skip in videos. */
     val skips: Set<SkipKind> = setOf(SkipKind.SPONSOR, SkipKind.SELF, SkipKind.ASK),
 
@@ -78,6 +107,13 @@ data class UiPrefs(
 
     val sort: ShelfSort = ShelfSort.RECENT,
     val grid: Boolean = true,
+    val coverSize: CoverSize = CoverSize.MEDIUM,
+    /** Leaves finished books out of the library unless they are asked for. */
+    val hideFinished: Boolean = false,
+    /** Shows the books of a series as one in the library. */
+    val stacks: Boolean = true,
+    /** When a book ends, the next one of its series begins. */
+    val nextInSeries: Boolean = true,
 ) {
     val accentHue: Float get() = if (accent == AccentColor.CUSTOM) customHue else accent.hueShift
 }

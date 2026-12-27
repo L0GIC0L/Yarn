@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +108,7 @@ import com.l0gic0l.materialaudiobook.ui.motion.rememberSeconds
 import com.l0gic0l.materialaudiobook.ui.motion.rememberTick
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.CoverTheme
+import com.l0gic0l.materialaudiobook.ui.theme.LocalPrefs
 import com.l0gic0l.materialaudiobook.ui.theme.corner
 import com.l0gic0l.materialaudiobook.ui.times
 import kotlinx.coroutines.delay
@@ -205,6 +208,9 @@ fun PlayerScreen(model: AppModel, open: Boolean, onClose: () -> Unit, onBook: (S
 @Composable
 private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onBook: () -> Unit) {
     val spot by rememberSpot(model, book, now)
+    val prefs = LocalPrefs.current
+    val view = LocalView.current
+    DisposableEffect(prefs.awake) { view.keepScreenOn = prefs.awake; onDispose { view.keepScreenOn = false } }
     val playing = now.playing && now.book == book.id
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     val room = LocalRoom.current
@@ -214,7 +220,7 @@ private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onB
     Column(inside) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
-            Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / now.speed).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
         }
         when (room) {
@@ -236,7 +242,7 @@ private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onB
 @Composable
 private fun Picture(model: AppModel, book: Book, playing: Boolean, size: Dp) {
     val scheme = MaterialTheme.colorScheme
-    val seconds = rememberSeconds(playing && decorativeMotion())
+    val seconds = rememberSeconds(playing && LocalPrefs.current.spin && decorativeMotion())
     val grown by animateFloatAsState(if (playing) 1f else 0.9f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "cover")
     val outer = remember { Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie12Sided) }
     val inner = remember { Morph(MaterialShapes.Sunny, MaterialShapes.Sunny) }
@@ -256,8 +262,10 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
     val index = book.chapterAt(spot)
     val chapter = book.chapters.getOrNull(index)
     val end = book.chapterEnd(index) ?: model.player.exo.duration.takeIf { it > 0 && now.book == book.id }
-    val length = if (end != null && chapter != null) (end - chapter.at).coerceAtLeast(1) else 0
-    val inside = spot.at - (chapter?.at ?: 0)
+    // The bar is the chapter, or all of the book.
+    val whole = prefs.wholeBar && book.length > 0
+    val length = if (whole) book.length else if (end != null && chapter != null) (end - chapter.at).coerceAtLeast(1) else 0
+    val inside = if (whole) book.elapsed(spot) else spot.at - (chapter?.at ?: 0)
     var dragged by remember { mutableStateOf<Float?>(null) }
     val tick = rememberTick()
     // Before anything is loaded, the first touch loads the book.
@@ -267,7 +275,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
         Text(listOf(book.title, book.author).filter { it.isNotEmpty() }.joinToString(" \u00B7 "), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.widthIn(max = 520.dp).padding(top = 10.dp)) {
             val value = if (length > 0) (inside.toFloat() / length).coerceIn(0f, 1f) else 0f
-            WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
+            WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (whole) model.player.jump(book.spotAt((f * length).toLong())) else if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
             Row(Modifier.fillMaxWidth()) {
                 Text(clock(dragged?.let { (it * length).toLong() } ?: inside), style = MaterialTheme.typography.labelLarge, color = if (dragged != null) scheme.primary else scheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))

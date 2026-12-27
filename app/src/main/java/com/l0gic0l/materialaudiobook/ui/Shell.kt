@@ -122,6 +122,8 @@ import com.l0gic0l.materialaudiobook.ui.motion.rememberScreenMotion
 import com.l0gic0l.materialaudiobook.ui.motion.roundedWhileMoving
 import com.l0gic0l.materialaudiobook.ui.player.MiniPlayer
 import com.l0gic0l.materialaudiobook.ui.player.PlayerScreen
+import com.l0gic0l.materialaudiobook.ui.settings.SETTINGS_FIRST
+import com.l0gic0l.materialaudiobook.ui.settings.SettingsPageScreen
 import com.l0gic0l.materialaudiobook.ui.settings.SettingsScreen
 import com.l0gic0l.materialaudiobook.ui.theme.AudiobookTheme
 import com.l0gic0l.materialaudiobook.ui.theme.LocalDark
@@ -166,6 +168,8 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     var serving by rememberSaveable { mutableStateOf(false) }
     // The book that lies beside its list on a wide screen.
     var beside by rememberSaveable { mutableStateOf<String?>(null) }
+    // The page of Settings that is open.
+    var setting by rememberSaveable { mutableStateOf<String?>(null) }
     val messages = remember { SnackbarHostState() }
     val motion = rememberScreenMotion(prefs.transition)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -194,8 +198,8 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     BackHandler(beside != null && !player) { beside = null }
 
     val wide = room == Room.RAIL || room == Room.PAIR || room == Room.BOOK
-    fun go(t: Tab) { beside = null; nav.toTab(t.route, t == tab) }
-    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }) }
+    fun go(t: Tab) { beside = null; if (t == tab) setting = null; nav.toTab(t.route, t == tab) }
+    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open) }
     val listed: @Composable (@Composable () -> Unit) -> Unit = { list -> ListAndBook(beside, pair, list) { id -> book(id) { beside = null } } }
     val mini: @Composable () -> Unit = { MiniPlayer(model, onOpen = { player = true }) }
     Box(Modifier.fillMaxSize()) {
@@ -210,9 +214,15 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                     CompositionLocalProvider(LocalReachesBottom provides false) {
                         Pages(nav, start, motion) { gesture ->
                             screen("listen", gesture, motion) { ListenScreen(model, ::open, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
-                            screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }) } }
+                            screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }, covered = beside != null || player, onDownload = { b -> download { b.forEach(model::download) } }) } }
                             screen("discover", gesture, motion) { listed { DiscoverScreen(model, ::open, onSource = { beside = null; nav.navigate("source/$it") }, onAdd = { adding = true }) } }
-                            screen("settings", gesture, motion) { SettingsScreen(model, onServer = { serving = true; adding = true }) }
+                            screen("settings", gesture, motion) {
+                                val onServer = { serving = true; adding = true }
+                                // Beside the list there is always a page.
+                                val page = setting ?: if (pair) SETTINGS_FIRST else null
+                                BackHandler(setting != null && !player) { setting = null }
+                                ListAndBook(page, pair, { SettingsScreen(model, page.takeIf { pair }, setting == null && !player || pair, onServer) { setting = it } }) { id -> SettingsPageScreen(model, id, onServer, if (pair) null else ({ setting = null })) }
+                            }
                             screen("book/{id}", gesture, motion) { e -> book(e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
                             screen("source/{id}", gesture, motion) { e -> listed { SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) { beside = null; nav.popBackStack() } } } }
                         }

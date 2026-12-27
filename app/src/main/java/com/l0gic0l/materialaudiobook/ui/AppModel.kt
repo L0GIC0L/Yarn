@@ -20,6 +20,7 @@ import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.data.SourceKind
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.UiPrefs
+import com.l0gic0l.materialaudiobook.ui.settings.reset
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Leaf
 import com.l0gic0l.materialaudiobook.source.Links
@@ -74,6 +75,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch { player.messages.collect { tell(it, "Try again", act = player::again) } }
+        viewModelScope.launch { player.hints.collect { tell(it) } }
         // Whoever looks at the app much later does not care any more.
         viewModelScope.launch { player.dodged.collect { s -> tell(s.kind.done, "Undo", System.currentTimeMillis() + 10_000) { player.hear(s) } } }
     }
@@ -82,6 +84,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun trouble(e: Exception): String { if (e is CancellationException) throw e; Journal.note("App", "$e"); return e.message?.takeIf { e is Trouble } ?: "Something went wrong. Try again." }
 
     fun prefs(change: UiPrefs.() -> UiPrefs) = library.prefs(change)
+
+    /** Puts the settings back, and offers the way back. */
+    fun resetPrefs() { val before = library.now.prefs; prefs { reset() }; tell("Settings are as at first", "Undo") { prefs { before } } }
+
+    fun forgetStreams() {
+        val size = player.streamed
+        // What plays right now may still need its piece.
+        if (player.now.value.playing) tell("Pause the book first") else { scope.launch(Dispatchers.IO) { player.forgetStreams() }; tell(if (size > 0) "Cleared ${megabytes(size)}" else "There was nothing") }
+    }
 
     // Search
 
@@ -301,14 +312,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (at != null && player.now.value.book == book.id && player.exo.mediaItemCount == known.tracks.size) { player.jump(at); player.exo.play() } else player.open(known, at)
     }
 
-    fun remove(book: Book) {
-        val progress = library.now.of(book)
-        player.close(book.id)
-        app.downloads.stop(book.id)
-        previews.remove(book.id)
-        library.remove(book.id)
-        tell("Removed ${book.title}", "Undo") { library.restore(book, progress) }
+    fun remove(book: Book) = removeAll(listOf(book))
+
+    fun removeAll(books: List<Book>) {
+        val before = books.map { it to library.now.of(it) }
+        for (b in books) { player.close(b.id); app.downloads.stop(b.id); previews.remove(b.id); library.remove(b.id) }
+        tell(if (books.size == 1) "Removed ${books[0].title}" else "Removed ${books.size} books", "Undo") { before.forEach { (b, p) -> library.restore(b, p) } }
     }
+
+    fun finish(books: List<Book>, done: Boolean) = books.forEach { b -> library.progress(b.id) { if (done) copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) else copy(finished = false, heard = 0) } }
 
     fun download(book: Book) {
         if (library.now.book(book.id) == null) library.add(book)

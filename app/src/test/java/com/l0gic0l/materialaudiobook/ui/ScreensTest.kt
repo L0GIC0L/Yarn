@@ -4,8 +4,12 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -37,6 +41,9 @@ import com.l0gic0l.materialaudiobook.source.Wish
 import com.l0gic0l.materialaudiobook.ui.adaptive.Fold
 import com.l0gic0l.materialaudiobook.ui.player.Panel
 import com.l0gic0l.materialaudiobook.ui.player.PanelPage
+import com.l0gic0l.materialaudiobook.ui.settings.SettingsActions
+import com.l0gic0l.materialaudiobook.ui.settings.findSettings
+import com.l0gic0l.materialaudiobook.ui.settings.settingsPages
 import com.l0gic0l.materialaudiobook.ui.theme.AudiobookTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -195,7 +202,9 @@ class ScreensTest {
         show()
         shot("listen_dark")
         tab("Settings"); shot("settings_dark")
+        rule.onNodeWithText("Look").performScrollTo().performClick()
         rule.onNodeWithText("Accent color").performScrollTo(); shot("settings_look_dark")
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("player_dark")
     }
 
@@ -235,6 +244,7 @@ class ScreensTest {
         model.library.change("pride") { copy(shelves = listOf("Classics")) }
         show()
         tab("Library")
+        rule.onNodeWithText("Categories").performClick()
         rule.onNodeWithText("Classics").performClick()
         rule.onAllNodesWithText("Pride and Prejudice").onFirst().performClick()
         rule.onNodeWithText("Copy torrent link").assertExists()
@@ -264,5 +274,71 @@ class ScreensTest {
         rule.onAllNodesWithText("Emma").onLast().performClick()
         shot("large_discover_book")
         tab("Settings"); shot("large_settings")
+    }
+
+    private fun rings() = with(model.library) {
+        add(book("r2", "The Two Towers (The Lord of the Rings, Book 2)", "J. R. R. Tolkien", 21, 60, Origin.SERVER), at = 10000)
+        add(book("r1", "The Fellowship of the Ring (The Lord of the Rings, Book 1)", "J. R. R. Tolkien", 22, 60, Origin.SERVER), at = 10001)
+        add(book("r3", "The Return of the King", "J. R. R. Tolkien", 19, 60, Origin.SERVER), at = 10002)
+        change("time") { copy(shelves = listOf("For the train")) }
+        change("moby") { copy(shelves = listOf("For the train")) }
+    }
+
+    @Test fun `series, categories and removing several books`() {
+        fill(); rings()
+        show()
+        tab("Library")
+        rule.onNodeWithText("The Lord of the Rings").assertExists()
+        shot("library_series_pile")
+        // The third one has to be put in by hand.
+        rule.onNodeWithText("The Return of the King").performTouchInput { longClick() }
+        rule.onNodeWithText("1 chosen").assertExists()
+        shot("library_chosen")
+        rule.onAllNodesWithText("Series").onLast().performClick()
+        shot("series_sheet")
+        rule.onAllNodesWithText("The Lord of the Rings").onLast().performClick()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("r1", "r2", "r3"), model.library.now.series("The Lord of the Rings").map { it.id })
+        assertEquals(listOf(1.0, 2.0, 3.0), model.library.now.series("The Lord of the Rings").map { it.number })
+        rule.onNodeWithText("Series").performClick()
+        rule.onNodeWithText("The Lord of the Rings").performClick()
+        shot("library_series_open")
+        rule.onNodeWithContentDescription("Back to all").performClick()
+        rule.onNodeWithText("Categories").performClick(); shot("library_categories")
+        rule.onNodeWithText("Books").performClick()
+        rule.onNodeWithContentDescription("Choose books").performClick()
+        rule.onNodeWithText("The Lord of the Rings").performClick()
+        rule.onNodeWithText("3 chosen").assertExists()
+        rule.onNodeWithText("Remove").performClick()
+        shot("library_remove")
+        rule.onAllNodesWithText("Remove").onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(6, model.library.now.books.size)
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals(3, model.library.now.series("The Lord of the Rings").size)
+    }
+
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-night-xhdpi") fun `the settings beside their pages`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK, bedtime = true)); rings()
+        show()
+        tab("Library"); shot("fold_library_series")
+        tab("Settings"); shot("fold_settings")
+        for (p in settingsPages(model.library.now, model, SettingsActions())) {
+            rule.onAllNodes(hasText(p.title) and hasAnyAncestor(hasScrollAction())).onFirst().performScrollTo().performClick()
+            rule.onNodeWithText(p.groups[0].rows[0].title).assertExists()
+            shot("fold_settings_${p.id}")
+        }
+    }
+
+    @Test fun `every setting is found by its name`() {
+        val pages = settingsPages(model.library.now, model, SettingsActions())
+        for (p in pages) for (r in p.groups.flatMap { it.rows }) assertTrue(r.title, findSettings(pages, r.title).any { (page, rows) -> page === p && r in rows })
+        assertEquals(listOf("Look"), findSettings(pages, "accent colour").map { it.first.title })
+        assertTrue(findSettings(pages, "no such thing").isEmpty())
+        // The same title twice would leave two rows that nobody can tell apart.
+        pages.flatMap { p -> p.groups.flatMap { it.rows }.map { it.title } }.let { assertEquals(it.toSet().size, it.size) }
     }
 }

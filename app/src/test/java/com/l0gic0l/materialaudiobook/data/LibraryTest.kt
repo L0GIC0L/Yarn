@@ -133,7 +133,7 @@ class LibraryTest {
         assertEquals(listOf("1", "One", "Two"), l.now.book("b")!!.chapters.map { it.title })
         l.add(book("0", "1", "2"))
         assertEquals(listOf("0", "1", "One", "Two"), l.now.book("b")!!.chapters.map { it.title })
-        assertEquals(listOf("Classics"), l.now.collections)
+        assertEquals(listOf("Classics"), l.now.categories)
         assertEquals("/own.jpg", l.now.book("b")!!.cover)
     }
 }

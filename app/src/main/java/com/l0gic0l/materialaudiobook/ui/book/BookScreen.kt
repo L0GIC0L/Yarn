@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -45,7 +48,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -98,6 +100,9 @@ import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
 import com.l0gic0l.materialaudiobook.ui.discover.Trouble
 import com.l0gic0l.materialaudiobook.ui.expressive.MorphShape
 import com.l0gic0l.materialaudiobook.ui.expressive.stackShape
+import com.l0gic0l.materialaudiobook.source.Series
+import com.l0gic0l.materialaudiobook.ui.library.CategoriesDialog
+import com.l0gic0l.materialaudiobook.ui.library.SeriesSheet
 import com.l0gic0l.materialaudiobook.ui.library.WorkButton
 import com.l0gic0l.materialaudiobook.ui.megabytes
 import com.l0gic0l.materialaudiobook.ui.motion.decorativeMotion
@@ -109,7 +114,7 @@ import com.l0gic0l.materialaudiobook.work.Fetching
 
 /** Everything about one book, in the library or not yet. */
 @Composable
-fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit) {
+fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit, onBook: (String) -> Unit = {}) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val fetching by model.app.downloads.state.collectAsStateWithLifecycle()
@@ -125,6 +130,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
     val context = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty() && book != null) model.attach(book, files) }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null && mine != null) model.cover(mine, it) }
+    var placing by rememberSaveable { mutableStateOf(false) }
     var collecting by rememberSaveable { mutableStateOf(false) }
     fun choose() = pick.launch(arrayOf("audio/*", "application/ogg", "video/mp4"))
     CoverTheme(rememberCoverHue(cover, title)) {
@@ -139,7 +145,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             entry(if (shelf.of(mine).finished) "Mark as not finished" else "Mark as finished") { model.library.progress(id) { if (finished) copy(finished = false, heard = 0) else copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) } }
                             if (shelf.of(mine).started) entry("Start over") { model.play(mine, Spot()) }
                             entry("Edit title and author") { editing = true }
-                            entry("Collections") { collecting = true }
+                            entry("Series") { placing = true }
+                            entry("Categories") { collecting = true }
                             entry("Choose a cover") { picture.launch("image/*") }
                             if (mine.tracks.withIndex().any { (i, t) -> t.page && mine.marks.none { it.track == i } }) entry("Split by YouTube chapters") { model.splitVideos(mine) }
                             entry("Add audio files") { choose() }
@@ -163,6 +170,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                 else {
                     item("actions") { Actions(model, book, mine != null, shelf.of(book), now.book == id && now.playing, fetching[id], onPlayer, onDownload, ::choose) }
                     if (book.about.isNotEmpty()) item("about") { About(book) }
+                    val others = shelf.series(book.series)
+                    if (others.size > 1) item("series") { InSeries(book, others, onBook) }
                 }
             }
             fun LazyListScope.parts() {
@@ -196,7 +205,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                 else HingeSplit(true, currentFold().hinge, first = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head() } }, second = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { parts() } })
             }
         }
-        if (collecting && mine != null) CollectionsDialog(mine, shelf.collections, { collecting = false }) { c -> model.library.change(id) { copy(shelves = c) } }
+        if (placing && mine != null) SeriesSheet(model, listOf(mine)) { placing = false }
+        if (collecting && mine != null) CategoriesDialog(model, listOf(mine)) { collecting = false }
         if (editing && mine != null) EditDialog(mine, { editing = false }) { t, a, n -> model.library.change(id) { copy(title = t, author = a, narrator = n) } }
     }
 }
@@ -215,6 +225,7 @@ private fun Top(cover: String?, title: String, author: String, book: Book?, play
         if (author.isNotEmpty()) Text(author, style = MaterialTheme.typography.titleMedium, color = scheme.primary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
         if (book != null) {
             if (book.narrator.isNotEmpty()) Text("Read by ${book.narrator}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+            if (book.series.isNotEmpty()) Text(if (book.number != null) "${book.series}, book ${Series.written(book.number)}" else book.series, style = MaterialTheme.typography.titleSmall, color = scheme.tertiary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (w in listOfNotNull(span(book.length).takeIf { book.length > 0 }, book.origin.label) + book.genres.take(3)) Surface(shape = corner(12.dp), color = scheme.secondaryContainer) { Text(w, style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
             }
@@ -334,17 +345,19 @@ private fun EditDialog(book: Book, onClose: () -> Unit, onDone: (String, String,
     })
 }
 
-/** Which collections [book] is in, of [all] there are, and a new one. */
+/** The other books of the series this one is in. */
 @Composable
-private fun CollectionsDialog(book: Book, all: List<String>, onClose: () -> Unit, onDone: (List<String>) -> Unit) {
-    var chosen by rememberSaveable { mutableStateOf(book.shelves) }
-    var new by rememberSaveable { mutableStateOf("") }
-    AlertDialog(onClose, { TextButton({ onDone((chosen + new.trim()).filter { it.isNotEmpty() }.distinct()); onClose() }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } }, title = { Text("Collections") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (c in (all + chosen).distinct()) FilterChip(c in chosen, { chosen = if (c in chosen) chosen - c else chosen + c }, { Text(c) }, shape = if (c in chosen) corner(20.dp) else corner(10.dp))
+private fun InSeries(book: Book, all: List<Book>, onBook: (String) -> Unit) = Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+    Title(book.series)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(all, key = { it.id }) { b ->
+            val here = b.id == book.id
+            Surface({ if (!here) onBook(b.id) }, Modifier.width(112.dp), shape = corner(22.dp), color = if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                Column {
+                    Cover(b.cover, b.title, b.author, Modifier.fillMaxWidth(), corner(22.dp))
+                    Text(listOf(Series.written(b.number), b.title).filter { it.isNotEmpty() }.joinToString(". "), style = MaterialTheme.typography.labelLarge, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
+                }
             }
-            OutlinedTextField(new, { new = it }, label = { Text("New collection") }, singleLine = true, shape = corner(16.dp))
         }
-    })
+    }
 }

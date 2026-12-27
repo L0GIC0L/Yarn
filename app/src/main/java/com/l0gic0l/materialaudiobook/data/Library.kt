@@ -1,5 +1,6 @@
 package com.l0gic0l.materialaudiobook.data
 
+import com.l0gic0l.materialaudiobook.source.Series
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,8 +46,15 @@ data class Shelf(
         return books.firstOrNull { it.title.contains(q, ignoreCase = true) } ?: books.firstOrNull { it.author.contains(q, ignoreCase = true) } ?: current.firstOrNull()
     }
 
-    /** The collections there are, by name. */
-    val collections: List<String> get() = books.flatMap { it.shelves }.distinct().sortedBy { it.lowercase() }
+    /** The categories there are, by name. */
+    val categories: List<String> get() = books.flatMap { it.shelves }.distinct().sortedBy { it.lowercase() }
+
+    /** The books of the series [name], in order. */
+    fun series(name: String): List<Book> = if (name.isEmpty()) emptyList() else books.filter { it.series.equals(name, ignoreCase = true) }.sortedWith(compareBy({ it.number ?: Double.MAX_VALUE }, { it.title.lowercase() }))
+    val seriesNames: List<String> get() = books.map { it.series }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+    /** What comes after [book] in its series and has not been heard to its end. */
+    fun after(book: Book): Book? = series(book.series).let { all -> all.drop(all.indexOfFirst { it.id == book.id } + 1).firstOrNull { !of(it).finished && it.tracks.isNotEmpty() } }
 
     fun secondsOn(day: LocalDate): Long = days[day.toString()] ?: 0
 
@@ -92,7 +100,7 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
     /** Adds a book, or what is new in one that is there already. Its downloads stay. */
     fun add(book: Book, at: Long = System.currentTimeMillis()) = shelf.update { s ->
         val old = s.book(book.id)
-        if (old == null) s.copy(books = s.books + book.copy(added = at)) else s.copy(books = s.books.map { if (it.id == book.id) old.renewed(book) else it }, progress = s.progress.moved(old, book))
+        if (old == null) s.copy(books = s.books + book.copy(added = at).placed()) else s.copy(books = s.books.map { if (it.id == book.id) old.renewed(book) else it }, progress = s.progress.moved(old, book))
     }
 
     fun change(id: String, change: Book.() -> Book) = shelf.update { s -> s.copy(books = s.books.map { if (it.id == id) it.change() else it }) }
@@ -105,6 +113,9 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
             if (at < 0 || marks.any { it.track == at }) this else copy(marks = (marks + chapters.map { it.copy(track = at) }).sortedWith(compareBy({ it.track }, { it.at })))
         }
     }
+
+    /** Puts books into a series as they come, each with its number. */
+    fun series(name: String, numbers: Map<String, Double?>) = shelf.update { s -> s.copy(books = s.books.map { b -> if (b.id in numbers) b.copy(series = name, number = if (name.isEmpty()) null else numbers[b.id]) else b }) }
 
     fun changeTrack(id: String, track: Int, change: Track.() -> Track) = change(id) { copy(tracks = tracks.mapIndexed { i, t -> if (i == track) t.change() else t }) }
     fun progress(id: String, change: Progress.() -> Progress) = shelf.update { s -> s.copy(progress = s.progress + (id to (s.progress[id] ?: Progress()).change())) }
@@ -196,13 +207,16 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
 
 private val String.isOutside get() = startsWith("content:")
 
+/** This book in the series its title names, unless it is in one already. */
+private fun Book.placed(): Book = if (series.isNotEmpty()) this else Series.of(title)?.let { copy(series = it.name, number = it.number) } ?: this
+
 /** This book without its downloads. */
 private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file = null, bytes = 0) })
 
 /** This book with the tracks of [new], which may have more of them. What is known about a track that stays is kept. */
 private fun Book.renewed(new: Book): Book {
     val old = tracks.associateBy { it.url }
-    return new.copy(added = added, folder = folder, shelves = shelves, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
+    return new.copy(added = added, folder = folder, shelves = shelves, series = series.ifEmpty { new.series }, number = if (series.isEmpty()) new.number else number, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
 }
 
 /** Where tracks moved, because a feed put new ones in front, places in the book move with them. */

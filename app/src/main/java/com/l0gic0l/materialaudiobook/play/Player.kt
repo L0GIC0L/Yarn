@@ -82,6 +82,11 @@ class Player(private val context: Context, private val library: Library, client:
     /** What the person has to know. */
     val messages = telling.asSharedFlow()
 
+    private val hinting = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** What is good to know, where nothing went wrong. */
+    val hints = hinting.asSharedFlow()
+    private fun told(words: String) { hinting.tryEmit(words) }
+
     private val dodging = MutableSharedFlow<Skip>(extraBufferCapacity = 4)
     /** What SponsorBlock had the player skip just now. */
     val dodged = dodging.asSharedFlow()
@@ -93,7 +98,7 @@ class Player(private val context: Context, private val library: Library, client:
     private val left = MutableStateFlow<Spot?>(null)
     val leftAt: StateFlow<Spot?> = left.asStateFlow()
 
-    private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(400L shl 20), StandaloneDatabaseProvider(context)) }
+    private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(library.now.prefs.cacheSize.toLong() shl 20), StandaloneDatabaseProvider(context)) }
 
     /** How often to try again. An answer in words stays the same, and asking YouTube takes long enough once. */
     private val patience = object : DefaultLoadErrorHandlingPolicy() {
@@ -115,7 +120,7 @@ class Player(private val context: Context, private val library: Library, client:
             ).setLoadErrorHandlingPolicy(patience),
         )
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 5 * 60_000, 1_500, 3_000).build())
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+        .setAudioAttributes(SPEECH, true)
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
@@ -138,7 +143,7 @@ class Player(private val context: Context, private val library: Library, client:
             override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
                 if (play) {
                     val away = SystemClock.elapsedRealtime() - pausedAt
-                    if (pausedAt > 0 && library.now.prefs.smartRewind) rewindFor(away)?.let { exo.seekTo((exo.currentPosition - it).coerceAtLeast(0)) }
+                    if (pausedAt > 0 && library.now.prefs.smartRewind) rewindFor(away)?.let { exo.seekTo((exo.currentPosition - (it * library.now.prefs.rewind.factor).toLong()).coerceAtLeast(0)) }
                     pausedAt = 0
                     began()
                 } else {
@@ -181,6 +186,8 @@ class Player(private val context: Context, private val library: Library, client:
         scope.launch {
             library.state.map { it.prefs }.distinctUntilChanged().collect {
                 exo.skipSilenceEnabled = it.skipSilence
+                exo.setAudioAttributes(SPEECH, !it.playOver)
+                exo.setHandleAudioBecomingNoisy(it.unplugPause)
                 boost()
                 applySpeed()
             }
@@ -383,6 +390,10 @@ class Player(private val context: Context, private val library: Library, client:
         exo.clearMediaItems()
     }
 
+    /** Throws away what was kept of streams. */
+    fun forgetStreams() { cache.keys.toList().forEach(cache::removeResource) }
+    val streamed: Long get() = cache.cacheSpace
+
     /** Goes to where another app has got to in [id], when it is loaded here and rests. */
     fun follow(id: String, to: Spot) {
         if (state.value.book == id && !state.value.playing && exo.mediaItemCount > to.track) exo.seekTo(to.track, to.at)
@@ -403,10 +414,14 @@ class Player(private val context: Context, private val library: Library, client:
     private fun finished() {
         val b = book ?: return
         library.progress(b.id) { copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) }
+        val asleep = sleeping.value != null
         stayAwake()
         exo.playWhenReady = false
         onRest(b)
+        // Whoever set the timer wants to sleep, not to begin another book.
+        val next = if (library.now.prefs.nextInSeries && !asleep) library.now.after(b) else null
         if (library.now.prefs.deleteFinished) library.deleteDownloads(b.id)
+        if (next != null) { open(next); told("Next in ${b.series}: ${next.title}") }
     }
 
     /** Runs while there is sound. */
@@ -482,11 +497,13 @@ class Player(private val context: Context, private val library: Library, client:
         if (rest <= 0) {
             exo.pause()
             stayAwake()
+            library.now.prefs.sleepBack.let { if (it > 0) skip(-it * 60) }
             return
         }
         if (s.left != null) sleeping.value = s.copy(left = rest)
         // It gets quieter over the last seconds, which wakes nobody up.
-        exo.volume = if (library.now.prefs.sleepFade && rest < FADE) (rest.toFloat() / FADE).coerceIn(0.05f, 1f) else 1f
+        val fade = library.now.prefs.fadeSeconds * 1000f
+        exo.volume = if (library.now.prefs.sleepFade && rest < fade) (rest / fade).coerceIn(0.05f, 1f) else 1f
     }
 
     private val sensors by lazy { context.getSystemService(SensorManager::class.java) }
@@ -496,7 +513,7 @@ class Player(private val context: Context, private val library: Library, client:
         override fun onSensorChanged(e: SensorEvent) {
             val force = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
             val t = SystemClock.elapsedRealtime()
-            if (force < 2.4f || t - last < 2_000) return
+            if (force < library.now.prefs.shake.g || t - last < 2_000) return
             last = t
             sleeping.value?.takeIf { it.left != null }?.let { sleeping.value = it.copy(left = it.whole); exo.volume = 1f }
         }
@@ -508,7 +525,7 @@ class Player(private val context: Context, private val library: Library, client:
     }
 
     companion object {
-        private const val FADE = 20_000L
+        private val SPEECH = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
         /** Longer than YouTube may take. */
         private const val STUCK = 160_000L
 

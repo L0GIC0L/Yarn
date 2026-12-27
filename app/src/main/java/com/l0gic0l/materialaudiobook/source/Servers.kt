@@ -126,12 +126,14 @@ class Servers(private val http: Http, private val links: Links, private val fold
             }
             if (tracks.isEmpty()) throw Trouble("The server has no audio for that book.")
             val id = item.words("id").orEmpty()
+            // A book can be in several; the first is the main one.
+            val series = about.arr("series").firstNotNullOfOrNull { it as? JsonObject }
             val book = Book(
                 id = idOf("abs", "$source/$id"), title = about.words("title") ?: "Untitled",
                 author = about.words("authorName") ?: about.arr("authors").mapNotNull { (it as? JsonObject)?.words("name") }.joinToString(", "),
                 narrator = about.words("narratorName") ?: about.list("narrators").joinToString(", "), about = about.words("description")?.plain().orEmpty(), cover = "$root/api/items/$id/cover",
                 origin = Origin.SERVER, link = "$root/item/$id", tracks = tracks, genres = about.list("genres").take(8),
-            )
+            ).let { b -> series?.words("name")?.let { b.copy(series = it, number = series.words("sequence")?.toDoubleOrNull()) } ?: b }
             // Its chapters count from the start of the book.
             val marks = media.arr("chapters").mapNotNull { it as? JsonObject }.mapNotNull { c -> c.words("start")?.toDoubleOrNull()?.let { s -> book.spotAt((s * 1000).toLong()).let { Chapter(c.words("title") ?: "Chapter", it.track, it.at) } } }
             // A track that no chapter starts in goes on with the one before.
