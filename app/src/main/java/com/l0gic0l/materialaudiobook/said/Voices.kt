@@ -149,16 +149,18 @@ class Voices(private val context: Context, private val client: () -> OkHttpClien
                 override fun read(): Int = from.read().also { if (it >= 0) digest.update(it.toByte()) }
                 override fun read(b: ByteArray, off: Int, len: Int): Int = from.read(b, off, len).also { if (it > 0) digest.update(b, off, it) }
             }
-            val tar = TarArchiveInputStream(BZip2CompressorInputStream(seen))
+            val tar = TarArchiveInputStream(BZip2CompressorInputStream(seen.buffered(1 shl 16)))
             while (true) {
                 val e = tar.nextEntry ?: break
-                val name = e.name.trimEnd('/').substringAfter('/', "")
-                if (e.isDirectory || name.isEmpty() || '/' in name) continue
-                File(into, File(name).name).outputStream().use { tar.copyTo(it) }
+                // One folder holds the files of the model, and a further one some recordings to try it with.
+                val path = e.name.split('/').filter { it.isNotEmpty() && it != "." }
+                if (e.isDirectory || path.size != 2 || ".." in path) continue
+                File(into, path[1]).outputStream().use { tar.copyTo(it) }
             }
             val rest = ByteArray(1 shl 16)
             while (seen.read(rest, 0, rest.size) >= 0) Unit
             if (digest.digest().joinToString("") { "%02x".format(it) } != sha) { into.deleteRecursively(); throw Trouble("The download was damaged. Try again.") }
+            if (!File(into, "tokens.txt").exists()) throw Trouble("The speech model is not what was expected.")
         }
     }
 }

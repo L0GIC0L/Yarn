@@ -101,7 +101,7 @@ class TextsTest {
     @Test fun `a model is unpacked, but not a damaged one`() {
         val bytes = ByteArrayOutputStream().also { out ->
             TarArchiveOutputStream(BZip2CompressorOutputStream(out)).use { t ->
-                for ((name, text) in listOf("m/tokens.txt" to "a 1", "m/test/0.wav" to "x", "m/../../out" to "bad")) { t.putArchiveEntry(TarArchiveEntry(name).apply { size = text.length.toLong() }); t.write(text.toByteArray()); t.closeArchiveEntry() }
+                for ((name, text) in listOf("./m/tokens.txt" to "a 1", "./m/test/0.wav" to "x", "m/../out" to "bad", "../out" to "bad")) { t.putArchiveEntry(TarArchiveEntry(name).apply { size = text.length.toLong() }); t.write(text.toByteArray()); t.closeArchiveEntry() }
             }
         }.toByteArray()
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
