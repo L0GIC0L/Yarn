@@ -2,10 +2,22 @@
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mkdir -p "$OUT"
 FAILS=0
+CRASHED=""
 
 log() { echo "[qa] $*" | tee -a "$OUT/steps.txt"; }
-# What was on the screen goes to the log too, as the pictures of a run are not always kept.
-fail() { log "FAIL: $*"; FAILS=$((FAILS + 1)); [ -f "$OUT/ui.xml" ] && python3 "$HERE/ui.py" summary "$OUT/ui.xml" | sed 's/^/     /'; }
+# What was on the screen goes to the log too, as the pictures of a run are not always kept. So does the end of an app
+# that is gone, which then starts again, so that the steps after it still say something.
+fail() {
+  log "FAIL: $*"
+  FAILS=$((FAILS + 1))
+  [ -f "$OUT/ui.xml" ] && python3 "$HERE/ui.py" summary "$OUT/ui.xml" | sed 's/^/     /'
+  adb shell pidof -s "$PKG" >/dev/null && ! adb logcat -b crash -d | grep -q "$PKG" && ! grep -q "ANR in $PKG" "$OUT/logcat.txt" && return
+  CRASHED=yes
+  adb logcat -b crash -d | tail -n 60 | sed 's/^/     /'
+  grep -E "ANR in $PKG|Killing [0-9]+:$PKG|Force finishing activity.*$PKG|lowmemorykiller.*$PKG" "$OUT/logcat.txt" | tail -n 8 | sed 's/^/     /'
+  adb logcat -b crash -c
+  adb shell pidof -s "$PKG" >/dev/null || adb shell am start -n "$PKG/$CODE.MainActivity" >/dev/null
+}
 # Nothing after this could succeed, and every step would wait its full time for it.
 alive() { adb get-state >/dev/null 2>&1 || { log "FAIL: the emulator is gone"; exit 1; }; }
 # A failed dump (common while something moves) still exits 0 and leaves the last file behind, so both
@@ -149,7 +161,7 @@ begin() {
 check_log() {
   adb logcat -b crash -d >"$OUT/crash.txt"
   if app_log; then log "app still running (pid $PID)"; else fail "app is not running at the end"; fi
-  if grep -q "$PKG" "$OUT/crash.txt"; then fail "crash in the crash buffer"; fi
+  if [ -n "$CRASHED" ] || grep -q "$PKG" "$OUT/crash.txt"; then fail "the app crashed"; fi
   if grep -q "ANR in $PKG" "$OUT/logcat.txt"; then fail "the app stopped responding"; fi
   adb shell dumpsys gfxinfo "$PKG" | head -n 40 >"$OUT/gfxinfo.txt"
 }
