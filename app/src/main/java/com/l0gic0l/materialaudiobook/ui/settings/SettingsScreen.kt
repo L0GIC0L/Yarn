@@ -59,6 +59,7 @@ import com.l0gic0l.materialaudiobook.data.MotionSpeed
 import com.l0gic0l.materialaudiobook.data.MotionStyle
 import com.l0gic0l.materialaudiobook.data.PaletteStyle
 import com.l0gic0l.materialaudiobook.data.PhoneFolder
+import com.l0gic0l.materialaudiobook.data.PickFolder
 import com.l0gic0l.materialaudiobook.data.ScreenTransition
 import com.l0gic0l.materialaudiobook.data.SkipKind
 import com.l0gic0l.materialaudiobook.data.ThemeMode
@@ -77,7 +78,7 @@ fun SettingsScreen(model: AppModel) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { if (it != null) model.export(it) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.import(it) }
 
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) model.downloadTo(it) }
+    val folder = rememberLauncherForActivityResult(PickFolder()) { if (it != null) model.downloadTo(it) }
 
     PageScaffold("Settings", null) { inside ->
         PageColumn(inside) {

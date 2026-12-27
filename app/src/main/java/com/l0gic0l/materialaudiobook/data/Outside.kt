@@ -1,10 +1,12 @@
 package com.l0gic0l.materialaudiobook.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.webkit.MimeTypeMap
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
@@ -72,4 +74,10 @@ class PhoneFolder(private val context: Context) : Outside {
         /** What people know the folder [tree] by. */
         fun nameOf(tree: String): String = runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(tree)).substringAfterLast(':').ifEmpty { null } }.getOrNull() ?: "The chosen folder"
     }
+}
+
+/** Asks for a folder, beginning with those of the phone's own storage, which Android 8 and 9 otherwise hide. */
+class PickFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: Uri?): Intent =
+        super.createIntent(context, input ?: DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:")).putExtra("android.content.extra.SHOW_ADVANCED", true)
 }

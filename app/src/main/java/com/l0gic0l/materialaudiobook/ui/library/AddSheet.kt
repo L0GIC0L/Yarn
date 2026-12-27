@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.l0gic0l.materialaudiobook.data.PickFolder
 import com.l0gic0l.materialaudiobook.data.SourceKind
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.expressive.Badge
@@ -74,7 +75,7 @@ internal fun AddPage(model: AppModel, link: String, onClose: () -> Unit, onBook:
     var password by remember { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf(false) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) model.addFiles(it, onBook) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) { model.addFolder(it); onClose() } }
+    val folder = rememberLauncherForActivityResult(PickFolder()) { if (it != null) { model.addFolder(it); onClose() } }
     AnimatedContent(server, Modifier.verticalScroll(rememberScrollState()).imePadding(), label = "add") { connecting ->
         if (connecting) ServerForm(model, { server = false }, onClose)
         else Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
