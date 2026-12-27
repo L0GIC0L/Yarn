@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Material Audiobook</string>
+    <string name="app_name">Yarn</string>
     <string name="widget_player">Now listening</string>
     <string name="widget_player_about">Your current book, with play and skip buttons</string>
     <string name="shortcut_resume">Resume</string>

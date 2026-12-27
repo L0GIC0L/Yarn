@@ -13,7 +13,7 @@ import com.l0gic0l.materialaudiobook.source.Series
 
 /** The library as Android Auto shows it: four tabs, and the books, chapters and groups below them. [playing] is the book in the player. */
 internal class Car(private val shelf: Shelf, private val playing: Book?, private val cover: (Book) -> Uri) {
-    fun root() = folder(ROOT, "Material Audiobook")
+    fun root() = folder(ROOT, "Yarn")
 
     /** What is in the folder [id]; null when there is no such folder. */
     fun inside(id: String): List<MediaItem>? = when {

@@ -132,7 +132,7 @@ class Http(base: OkHttpClient = OkHttpClient(), private val sources: () -> List<
 
     private companion object {
         const val MOST = 12L shl 20
-        const val AGENT = "MaterialAudiobook/1.0 (Android)"
+        const val AGENT = "Yarn/1.0 (Android)"
         val READABLE = listOf("xml", "json", "mpegurl", "scpls", "opds", "rss")
     }
 }

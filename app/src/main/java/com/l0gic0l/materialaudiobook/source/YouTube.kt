@@ -219,6 +219,8 @@ class YouTube(private val context: Context) {
         /** What yt-dlp says is meant for people who run it by hand. */
         internal fun reason(error: String): String = when {
             "not a bot" in error || "Sign in" in error -> "YouTube wants proof that you are a person, and does not give out this video right now. Try another connection or try later."
+            // For a video that is gone, but also for a connection that asked too much. The apostrophe is not always the same one.
+            Regex("This content isn.t available") in error -> "YouTube does not give out this video right now. It may be gone. If others don't play either, try later or on another connection."
             "Private video" in error -> "That video is private."
             "unavailable" in error -> "That video is not available."
             "Unable to download" in error || "resolve" in error -> "Can't reach YouTube. Check your connection."
