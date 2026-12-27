@@ -14,6 +14,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -119,6 +121,22 @@ class ScreensTest {
         assertEquals("pride", model.player.now.value.book)
         assertEquals(Spot(17, 312_000), model.player.spot)
     }
+
+    private fun middle(name: String) {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        fill()
+        show()
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick()
+        val whole = rule.onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        fun centered(node: SemanticsNodeInteraction) = assertEquals(whole, node.fetchSemanticsNode().boundsInRoot.center.x, 2f)
+        centered(rule.onAllNodesWithText("11 h 16 min left").onLast())
+        rule.runOnUiThread { with(model.player) { open(model.library.now.book("pride")!!, play = false); jump(Spot(20, 60_000)) } }
+        rule.waitForIdle()
+        centered(rule.onNodeWithContentDescription("Back to where you were"))
+        shot("go_back_$name")
+    }
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun `the top of the player is centered on a small phone`() = middle("small")
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-xhdpi") fun `the top of the player is centered on an unfolded phone`() = middle("fold")
 
     @Test fun `sleep, chapters and bookmarks`() {
         fill()

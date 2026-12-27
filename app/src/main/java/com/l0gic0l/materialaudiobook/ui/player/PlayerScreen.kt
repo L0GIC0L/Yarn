@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -230,14 +230,18 @@ internal fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, on
     }
     val controls: @Composable (Modifier) -> Unit = { m -> Controls(model, book, now, spot, playing, m) { panel = it } }
     Column(inside) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
+        // The middle is that of the screen, however many buttons there are on either side.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            IconButton(onClose, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
             val left by model.player.leftAt.collectAsStateWithLifecycle()
-            if (left != null) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Text("Go back", modifier = Modifier.padding(start = 8.dp), maxLines = 1) }
-            } else Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
-            IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
+            Box(Modifier.align(Alignment.Center).padding(horizontal = 100.dp)) {
+                if (left != null) FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }, contentPadding = PaddingValues(horizontal = 16.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Fitting("Go back", Modifier.padding(start = 8.dp)) }
+                else Fitting(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall)
+            }
+            Row(Modifier.align(Alignment.CenterEnd)) {
+                IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
+                IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
+            }
         }
         when (room) {
             Room.TABLETOP -> HingeSplit(false, currentFold().hinge, first = picture, second = { controls(it) })
@@ -295,11 +299,9 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             val value = if (length > 0) (inside.toFloat() / length).coerceIn(0f, 1f) else 0f
             WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (whole) model.player.jump(book.spotAt((f * length).toLong())) else if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
             Row(Modifier.fillMaxWidth()) {
-                Text(clock(dragged?.let { (it * length).toLong() } ?: inside), style = MaterialTheme.typography.labelLarge, color = if (dragged != null) scheme.primary else scheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
+                Text(clock(dragged?.let { (it * length).toLong() } ?: inside), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = if (dragged != null) scheme.primary else scheme.onSurfaceVariant)
                 Text("Chapter ${index + 1} of ${book.chapters.size}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text(if (length > 0) "-${clock(length - (dragged?.let { (it * length).toLong() } ?: inside))}" else "", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                Text(if (length > 0) "-${clock(length - (dragged?.let { (it * length).toLong() } ?: inside))}" else "", Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
         val trouble = now.trouble?.takeIf { now.book == book.id }
