@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
@@ -89,6 +91,9 @@ class Scribe(private val library: Library, private val player: Player, private v
         }
     }
 
+    /** Who reads along and who writes whole books would else hear the same stretch twice. */
+    private val turns = Mutex()
+
     /** The videos that have no captions to use. */
     private val without = ConcurrentHashMap.newKeySet<String>()
 
@@ -104,23 +109,28 @@ class Scribe(private val library: Library, private val player: Player, private v
         val address = Uri.parse(library.copiesOf(book)[n] ?: track.url)
         val job = coroutineContext
         withContext(Dispatchers.IO) {
-            // Between two takes there is time to ask whether anyone still waits for this.
             var at = range.first
             while (at + 400 < range.last) {
-                val start = at
-                var takes = 0
-                runInterruptible {
-                    sound.read(address, start, range.last) { take ->
-                        job.ensureActive()
-                        val (words, times) = voices.hear(ear, take.sound, take.rate, take.from)
-                        // The end of a file can come before the end it was said to have.
-                        texts.add(book.id, track.url, Piece(at, maxOf(take.until, at + 1), words, times))
-                        at = maxOf(take.until, at + 1)
-                        ++takes < 6
+                // One at a time, by turns, and only what the other has not written down meanwhile.
+                turns.withLock {
+                    val gap = texts.gap(book, n, at, range.last) ?: return@withContext
+                    at = gap.first
+                    val start = at
+                    var takes = 0
+                    runInterruptible {
+                        sound.read(address, start, gap.last) { take ->
+                            job.ensureActive()
+                            val (words, times) = voices.hear(ear, take.sound, take.rate, take.from)
+                            // The end of a file can come before the end it was said to have.
+                            texts.add(book.id, track.url, Piece(at, maxOf(take.until, at + 1), words, times))
+                            at = maxOf(take.until, at + 1)
+                            ++takes < 6
+                        }
                     }
+                    // Fewer takes than asked for mean that the sound is over.
+                    if (takes < 6 && at < gap.last) { texts.add(book.id, track.url, Piece(at, gap.last)); at = gap.last }
                 }
-                // Fewer takes than asked for mean that the sound is over.
-                if (takes < 6) { if (at < range.last) texts.add(book.id, track.url, Piece(at, range.last)); break }
+                // Between two turns there is time to ask whether anyone still waits for this.
                 if (!more(at)) break
             }
         }

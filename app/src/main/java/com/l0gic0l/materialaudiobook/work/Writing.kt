@@ -110,6 +110,7 @@ class WritingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val book = left.firstOrNull() ?: break
             passed += book.id
             val before = books.size - left.size
+            tell(Fetching(before.toFloat() / books.size, waiting = false))
             try {
                 scribe.writeAll(book.id, all = false) { part -> tell(Fetching((before + part) / books.size, waiting = false)); show(book.title, (before + part) / books.size) }
             } catch (e: CancellationException) {
