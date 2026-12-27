@@ -112,6 +112,7 @@ import com.l0gic0l.materialaudiobook.ui.library.AddSheet
 import com.l0gic0l.materialaudiobook.ui.library.LibraryScreen
 import com.l0gic0l.materialaudiobook.ui.library.PartsSheet
 import com.l0gic0l.materialaudiobook.ui.listen.ListenScreen
+import com.l0gic0l.materialaudiobook.ui.listen.StatsScreen
 import com.l0gic0l.materialaudiobook.ui.motion.AnimationSpeed
 import com.l0gic0l.materialaudiobook.ui.motion.BackGestureState
 import com.l0gic0l.materialaudiobook.ui.motion.ScreenMotion
@@ -136,7 +137,7 @@ internal enum class Tab(val label: String, val icon: ImageVector, val chosen: Im
 }
 
 /** What the app was opened for, by the notification, a shortcut, a shared address, or words [said] to an assistant. */
-data class Opening(val player: Boolean = false, val play: Boolean = false, val link: String? = null, val said: String? = null)
+data class Opening(val player: Boolean = false, val play: Boolean = false, val link: String? = null, val said: String? = null, val book: String? = null)
 
 /** The whole app. [opening] is what it was opened for, until that has been done. */
 @Composable
@@ -189,6 +190,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
         if (o.play && !model.player.now.value.playing) model.player.toggle()
         if (o.player && (model.player.now.value.book != null || model.library.now.current.isNotEmpty())) player = true
         o.said?.let { words -> model.library.now.sought(words)?.let { model.play(it); player = true } }
+        o.book?.takeIf { model.library.now.book(it) != null }?.let { player = false; nav.navigate("book/$it") { launchSingleTop = true } }
         o.link?.let { link = it; adding = true; player = false }
     }
     LaunchedEffect(Unit) {
@@ -213,7 +215,8 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                 Box(Modifier.weight(1f).notesTouch(motion).consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                     CompositionLocalProvider(LocalReachesBottom provides false) {
                         Pages(nav, start, motion) { gesture ->
-                            screen("listen", gesture, motion) { ListenScreen(model, ::open, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
+                            screen("stats", gesture, motion) { e -> StatsScreen(model, ::open) { if (e.resumed) nav.popBackStack() } }
+                            screen("listen", gesture, motion) { ListenScreen(model, ::open, onStats = { nav.navigate("stats") { launchSingleTop = true } }, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
                             screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }, covered = beside != null || player, onDownload = { b -> download { b.forEach(model::download) } }) } }
                             screen("discover", gesture, motion) { listed { DiscoverScreen(model, ::open, onSource = { beside = null; nav.navigate("source/$it") }, onAdd = { adding = true }) } }
                             screen("settings", gesture, motion) {

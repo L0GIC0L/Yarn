@@ -62,6 +62,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
                 val progress = library.now.of(book)
                 if (source != null) scope.launch { runCatching { servers.report(source, book, book.elapsed(progress.spot), progress.finished) } }
             }
+            p.onNear = downloads::ahead
             scope.launch {
                 combine(p.now, library.state) { now, shelf -> Triple(now.book ?: shelf.current.firstOrNull()?.id, now.playing, now.track) }.distinctUntilChanged().collect { PlayerWidget.refresh(this@AudiobookApp) }
             }

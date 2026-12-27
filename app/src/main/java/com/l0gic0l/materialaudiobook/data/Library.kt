@@ -32,6 +32,8 @@ data class Shelf(
     val days: Map<String, Long> = emptyMap(),
     val prefs: UiPrefs = UiPrefs(),
     val sources: List<Source> = emptyList(),
+    /** What was listened to and when, by the id of the book. */
+    val heard: Map<String, Heard> = emptyMap(),
 ) {
     fun book(id: String?): Book? = books.firstOrNull { it.id == id }
     fun of(book: Book): Progress = progress[book.id] ?: Progress()
@@ -71,7 +73,7 @@ data class Shelf(
 
 /** What a backup holds. Tokens of servers stay out of it. */
 @Serializable
-data class Backup(val books: List<Book>, val progress: Map<String, Progress>, val days: Map<String, Long>, val prefs: UiPrefs, val sources: List<Source> = emptyList())
+data class Backup(val books: List<Book>, val progress: Map<String, Progress>, val days: Map<String, Long>, val prefs: UiPrefs, val sources: List<Source> = emptyList(), val heard: Map<String, Heard> = emptyMap())
 
 /** Keeps the [Shelf] and writes down what changes. */
 @OptIn(FlowPreview::class)
@@ -79,7 +81,7 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
     private val shelf = MutableStateFlow(
         Shelf(
             store.read(BOOKS, books).orEmpty(), store.read(PROGRESS, progress).orEmpty(), store.read(DAYS, days).orEmpty(),
-            store.read(PREFS, UiPrefs.serializer()) ?: UiPrefs(), store.read(SOURCES, sources).orEmpty().map { it.secrets { s -> vault.open(s).orEmpty() } },
+            store.read(PREFS, UiPrefs.serializer()) ?: UiPrefs(), store.read(SOURCES, sources).orEmpty().map { it.secrets { s -> vault.open(s).orEmpty() } }, store.read(HEARD, heard).orEmpty(),
         ),
     )
     val state: StateFlow<Shelf> = shelf.asStateFlow()
@@ -91,6 +93,7 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         keep(BOOKS, books) { it.books }
         keep(PROGRESS, progress) { it.progress }
         keep(DAYS, days) { it.days }
+        keep(HEARD, heard) { it.heard }
         keep(PREFS, UiPrefs.serializer()) { it.prefs }
         keep(SOURCES, sources, { all -> all.map { it.secrets { s -> vault.seal(s).orEmpty() } } }) { it.sources }
     }
@@ -137,6 +140,15 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         folderOf(id).listFiles()?.filter { !it.name.startsWith("cover") }?.forEach { it.delete() }
     }
 
+    /** Deletes the copies that came ahead of listening and lie before track [until]. */
+    fun clearHeard(id: String, until: Int) {
+        val book = now.book(id) ?: return
+        val old = book.tracks.take(until).filter { it.ahead && it.file != null }
+        if (old.isEmpty()) return
+        dropCopies(book, old)
+        change(id) { copy(tracks = tracks.map { t -> if (old.any { it.url == t.url }) t.copy(file = null, bytes = 0, ahead = false) else t }) }
+    }
+
     /** Deletes the downloaded copies of [tracks] of [book]. */
     fun dropCopies(book: Book, tracks: List<Track>) {
         val (out, own) = tracks.mapNotNull { it.file }.partition { it.isOutside }
@@ -150,7 +162,10 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         scope.launch(io) { outside.delete(folder, files) }
     }
 
-    fun listened(seconds: Long, day: LocalDate = LocalDate.now()) = shelf.update { s -> s.copy(days = s.days + (day.toString() to s.secondsOn(day) + seconds)) }
+    fun listened(seconds: Long, day: LocalDate = LocalDate.now(), book: Book? = null) = shelf.update { s ->
+        val h = book?.let { b -> (s.heard[b.id] ?: Heard(b.title)).run { copy(title = b.title, author = b.author, days = days + (day.toString() to (days[day.toString()] ?: 0) + seconds)) } }
+        s.copy(days = s.days + (day.toString() to s.secondsOn(day) + seconds), heard = if (h == null) s.heard else s.heard + (book.id to h))
+    }
 
     fun addSource(source: Source) = shelf.update { s -> s.copy(sources = if (s.sources.any { it.id == source.id }) s.sources.map { if (it.id == source.id) source else it } else s.sources + source) }
 
@@ -170,10 +185,10 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
     /** Writes at once what otherwise waits a moment. */
     fun flush() {
         val s = now
-        runCatching { store.write(PROGRESS, progress, s.progress); store.write(DAYS, days, s.days) }
+        runCatching { store.write(PROGRESS, progress, s.progress); store.write(DAYS, days, s.days); store.write(HEARD, heard, s.heard) }
     }
 
-    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { it.bare() }, progress, days, prefs.copy(folder = "", backupTo = "", backupTrouble = "", backedUp = 0), sources.map { it.copy(token = "", user = "", renew = "", device = "") })) }
+    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { it.bare() }, progress, days, prefs.copy(folder = "", backupTo = "", backupTrouble = "", backedUp = 0), sources.map { it.copy(token = "", user = "", renew = "", device = "") }, heard)) }
 
     /** Adds what is in a backup. Where both know a book, the one heard last wins. */
     fun restore(text: String): Int {
@@ -184,6 +199,7 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
                 books = s.books + b.books.filter { it.id !in known },
                 progress = (s.progress.keys + b.progress.keys).associateWith { id -> listOfNotNull(s.progress[id], b.progress[id]).maxBy { it.heard } },
                 days = (s.days.keys + b.days.keys).associateWith { maxOf(s.days[it] ?: 0, b.days[it] ?: 0) },
+                heard = b.heard + s.heard.mapValues { (id, h) -> b.heard[id]?.let { o -> h.copy(days = (h.days.keys + o.days.keys).associateWith { maxOf(h.days[it] ?: 0, o.days[it] ?: 0) }) } ?: h },
                 // The folders of another phone mean nothing here.
                 prefs = b.prefs.copy(folder = s.prefs.folder, backupTo = s.prefs.backupTo, backupTrouble = s.prefs.backupTrouble, backedUp = s.prefs.backedUp),
                 sources = s.sources + b.sources.filter { n -> s.sources.none { it.id == n.id } },
@@ -196,11 +212,13 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         const val BOOKS = "books.json"
         const val PROGRESS = "progress.json"
         const val DAYS = "days.json"
+        const val HEARD = "heard.json"
         const val PREFS = "settings.json"
         const val SOURCES = "sources.json"
         val books = ListSerializer(Book.serializer())
         val progress = MapSerializer(String.serializer(), Progress.serializer())
         val days = MapSerializer(String.serializer(), Long.serializer())
+        val heard = MapSerializer(String.serializer(), Heard.serializer())
         val sources = ListSerializer(Source.serializer())
     }
 }
@@ -211,12 +229,12 @@ private val String.isOutside get() = startsWith("content:")
 private fun Book.placed(): Book = if (series.isNotEmpty()) this else Series.of(title)?.let { copy(series = it.name, number = it.number) } ?: this
 
 /** This book without its downloads. */
-private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file = null, bytes = 0) })
+private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file = null, bytes = 0, ahead = false) })
 
 /** This book with the tracks of [new], which may have more of them. What is known about a track that stays is kept. */
 private fun Book.renewed(new: Book): Book {
     val old = tracks.associateBy { it.url }
-    return new.copy(added = added, folder = folder, shelves = shelves, series = series.ifEmpty { new.series }, number = if (series.isEmpty()) new.number else number, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
+    return new.copy(added = added, folder = folder, shelves = shelves, fresh = fresh, series = series.ifEmpty { new.series }, number = if (series.isEmpty()) new.number else number, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, ahead = o.ahead, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
 }
 
 /** Where tracks moved, because a feed put new ones in front, places in the book move with them. */

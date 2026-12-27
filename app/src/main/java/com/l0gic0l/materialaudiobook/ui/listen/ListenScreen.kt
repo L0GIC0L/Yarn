@@ -81,7 +81,7 @@ import java.time.LocalTime
 import java.time.format.TextStyle
 
 @Composable
-fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onPlayer: () -> Unit, onAdd: () -> Unit, onDiscover: () -> Unit) {
+fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit, onPlayer: () -> Unit, onAdd: () -> Unit, onDiscover: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val greeting = remember { when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" } }
@@ -93,10 +93,10 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onPlayer: () -> Unit
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
                 val current = shelf.current
                 val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
-                if (wide && hero != null) item("hero") { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { hero(Modifier.weight(1.15f)); Days(shelf, Modifier.weight(1f).arriving(1), 220.dp) } }
+                if (wide && hero != null) item("hero") { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { hero(Modifier.weight(1.15f)); Days(shelf, onStats, Modifier.weight(1f).arriving(1), 220.dp) } }
                 else {
                     if (hero != null) item("hero") { hero(Modifier) }
-                    item("days") { Days(shelf, Modifier.arriving(1)) }
+                    item("days") { Days(shelf, onStats, Modifier.arriving(1)) }
                 }
                 if (current.size > 1) item("more") { Strip("Pick up again", current.drop(1).take(12), shelf, Modifier.arriving(2), onBook) }
                 val new = shelf.books.filter { shelf.of(it).heard == 0L }.sortedByDescending { it.added }.take(12)
@@ -142,7 +142,7 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
 
 /** Today against the goal, the days in a row, and the week. */
 @Composable
-private fun Days(shelf: Shelf, modifier: Modifier, high: Dp = 172.dp) {
+private fun Days(shelf: Shelf, onStats: () -> Unit, modifier: Modifier, high: Dp = 172.dp) {
     val scheme = MaterialTheme.colorScheme
     val today = LocalDate.now()
     val minutes = shelf.secondsOn(today) / 60
@@ -150,8 +150,8 @@ private fun Days(shelf: Shelf, modifier: Modifier, high: Dp = 172.dp) {
     val part by animateFloatAsState((minutes.toFloat() / goal).coerceIn(0f, 1f), MaterialTheme.motionScheme.slowSpatialSpec(), label = "goal")
     val streak = shelf.streak(today)
     Row(modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).height(high), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(Modifier.weight(1f).fillMaxHeight(), shape = corner(32.dp), color = scheme.surfaceContainerHigh) {
-            Box(Modifier.clearAndSetSemantics { contentDescription = "$minutes of $goal minutes today" }, contentAlignment = Alignment.Center) {
+        Surface(onStats, Modifier.weight(1f).fillMaxHeight(), shape = corner(32.dp), color = scheme.surfaceContainerHigh) {
+            Box(Modifier.clearAndSetSemantics { contentDescription = "$minutes of $goal minutes today. Opens your statistics." }, contentAlignment = Alignment.Center) {
                 CircularWavyProgressIndicator({ part }, Modifier.size(136.dp), color = scheme.primary, trackColor = scheme.secondaryContainer)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RollingText("$minutes", style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold), color = scheme.primary)
@@ -159,7 +159,7 @@ private fun Days(shelf: Shelf, modifier: Modifier, high: Dp = 172.dp) {
                 }
             }
         }
-        Surface(Modifier.weight(1.15f).fillMaxHeight(), shape = corner(32.dp), color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer) {
+        Surface(onStats, Modifier.weight(1.15f).fillMaxHeight(), shape = corner(32.dp), color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ShapeBadge(Icons.Rounded.LocalFireDepartment, Badge.SUNNY, scheme.tertiary, scheme.onTertiary, size = 40.dp, active = streak > 0)

@@ -26,7 +26,10 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -53,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -111,7 +115,12 @@ class Player(private val context: Context, private val library: Library, client:
         }
     }
 
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
+    private val leveler = Leveler()
+
+    val exo: ExoPlayer = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(leveler)).build()
+    })
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // Files of the phone go past the cache, which only keeps what came over the network.
@@ -160,6 +169,7 @@ class Player(private val context: Context, private val library: Library, client:
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) keep()
+                lookAhead()
             }
 
             override fun onAudioSessionIdChanged(id: Int) = boost()
@@ -183,9 +193,11 @@ class Player(private val context: Context, private val library: Library, client:
                 stopped(words)
             }
         })
+        scope.launch { combine(library.state, state) { s, n -> s.book(n.book) to n.track }.distinctUntilChanged().collect { (b, _) -> if (b != null) freshen(b) } }
         scope.launch {
             library.state.map { it.prefs }.distinctUntilChanged().collect {
                 exo.skipSilenceEnabled = it.skipSilence
+                leveler.on = it.evenVolume
                 exo.setAudioAttributes(SPEECH, !it.playOver)
                 exo.setHandleAudioBecomingNoisy(it.unplugPause)
                 boost()
@@ -279,6 +291,29 @@ class Player(private val context: Context, private val library: Library, client:
         if (exo.playbackParameters.speed != speed) exo.playbackParameters = PlaybackParameters(speed)
     }
 
+    /** Fetches what comes next, and lets go of what was heard. The part before this one stays, as people go back. */
+    private fun lookAhead() {
+        val b = book ?: return
+        if (library.now.prefs.ahead == 0) return
+        library.clearHeard(b.id, exo.currentMediaItemIndex - 1)
+        onNear(b.id)
+    }
+
+    /** Called with a book whose next parts may be wanted soon. */
+    var onNear: (String) -> Unit = {}
+
+    /** Plays the copies that came or went meanwhile, all but the part that is playing. */
+    private fun freshen(book: Book) {
+        val had = loaded ?: return
+        if (had.id != book.id || had.tracks.size != book.tracks.size || exo.mediaItemCount != book.tracks.size) return
+        val here = exo.currentMediaItemIndex
+        val changed = book.tracks.indices.filter { it != here && had.tracks[it].url == book.tracks[it].url && had.tracks[it].file != book.tracks[it].file }
+        if (changed.isEmpty()) return
+        val items = itemsOf(book)
+        for (i in changed) exo.replaceMediaItem(i, items[i])
+        loaded = had.copy(tracks = had.tracks.mapIndexed { i, t -> if (i in changed) book.tracks[i] else t })
+    }
+
     /** Loads [book] and starts it at [at], or where the person left it. */
     fun open(book: Book, at: Spot? = null, play: Boolean = true) {
         if (book.tracks.isEmpty()) return
@@ -294,8 +329,10 @@ class Player(private val context: Context, private val library: Library, client:
         val to = at ?: if (same && exo.playbackState != Media3Player.STATE_ENDED) null else if (p.finished) Spot() else p.spot
         if (to != null) exo.seekTo(to.track.coerceIn(book.tracks.indices), to.at)
         library.progress(book.id) { copy(finished = false, heard = System.currentTimeMillis(), spot = to ?: spot) }
+        if (book.fresh > 0) library.change(book.id) { copy(fresh = 0) }
         applySpeed()
         if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
+        lookAhead()
         if (!same) pausedAt = 0
         exo.playWhenReady = play
     }
@@ -304,7 +341,7 @@ class Player(private val context: Context, private val library: Library, client:
         MediaItem.Builder().setMediaId("${book.id}/$i").setUri(Uri.parse(copy ?: t.url))
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(if (book.tracks.size == 1) book.title else t.title).setArtist(book.author.ifEmpty { book.title }).setAlbumTitle(book.title).setTrackNumber(i + 1).setTotalTrackCount(book.tracks.size)
-                    .setArtworkUri(book.cover?.let { if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it) }).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER).setIsPlayable(true).setIsBrowsable(false).build(),
+                    .setArtworkUri(Covers.of(context, book)).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER).setIsPlayable(true).setIsBrowsable(false).build(),
             ).build()
     }
 
@@ -440,7 +477,7 @@ class Player(private val context: Context, private val library: Library, client:
                     unsaved += passed
                     if (++n % 10 == 0) {
                         keep()
-                        library.listened(unsaved / 1000)
+                        library.listened(unsaved / 1000, book = book)
                         unsaved %= 1000
                     }
                     // For whoever goes on at another device while this one still plays, or has run out of power.
@@ -449,7 +486,7 @@ class Player(private val context: Context, private val library: Library, client:
                     dodge()
                 }
             } finally {
-                if (unsaved >= 1000) library.listened(unsaved / 1000)
+                if (unsaved >= 1000) library.listened(unsaved / 1000, book = book)
             }
         }
     }

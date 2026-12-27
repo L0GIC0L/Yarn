@@ -33,12 +33,15 @@ import com.l0gic0l.materialaudiobook.source.Wish
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.source.idOf
 import com.l0gic0l.materialaudiobook.work.BackupWorker
+import com.l0gic0l.materialaudiobook.work.EpisodesWorker
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +79,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch { player.messages.collect { tell(it, "Try again", act = player::again) } }
         viewModelScope.launch { player.hints.collect { tell(it) } }
+        viewModelScope.launch { shelf.map { s -> s.prefs.newEpisodes && s.books.any { it.origin == Origin.FEED } }.distinctUntilChanged().collect { EpisodesWorker.watch(app, it) } }
         // Whoever looks at the app much later does not care any more.
         viewModelScope.launch { player.dodged.collect { s -> tell(s.kind.done, "Undo", System.currentTimeMillis() + 10_000) { player.hear(s) } } }
     }
@@ -335,9 +339,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks a feed for new episodes. */
     fun renew(book: Book) = work("Looking for new parts") {
-        val new = app.links.book(book.link)
-        val more = new.tracks.size - book.tracks.size
-        library.add(new.copy(id = book.id, title = book.title, author = book.author))
+        val more = EpisodesWorker.look(app, book)
+        library.change(book.id) { copy(fresh = 0) }
         tell(if (more > 0) "$more new" else "Nothing new")
     }
 

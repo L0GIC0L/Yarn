@@ -20,6 +20,8 @@ data class Track(
     val bytes: Long = 0,
     /** [url] is a web page that yt-dlp has to fetch the audio from, so it only plays once downloaded. */
     val page: Boolean = false,
+    /** The copy came by itself ahead of listening, and goes again after it. */
+    val ahead: Boolean = false,
 ) {
     val onDevice: Boolean get() = file != null || url.startsWith("content:") || url.startsWith("file:")
 }
@@ -52,6 +54,8 @@ data class Book(
     /** The series it is in, empty for none, and its place there; 2.5 comes between two books. */
     val series: String = "",
     val number: Double? = null,
+    /** How many episodes have come that the person has not seen. */
+    val fresh: Int = 0,
     /** The categories the person put it in. */
     val shelves: List<String> = emptyList(),
 ) {
@@ -97,6 +101,10 @@ data class Spot(val track: Int = 0, val at: Long = 0)
 
 @Serializable
 data class Bookmark(val made: Long, val spot: Spot, val note: String = "")
+
+/** How long a book was listened to, by day, in seconds. It outlives the book. */
+@Serializable
+data class Heard(val title: String, val author: String = "", val days: Map<String, Long> = emptyMap())
 
 /** How far someone is with a book. */
 @Serializable

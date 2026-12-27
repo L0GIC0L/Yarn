@@ -3,11 +3,9 @@ package com.l0gic0l.materialaudiobook.play
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
@@ -26,7 +24,12 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.MainActivity
 import com.l0gic0l.materialaudiobook.data.Book
-import java.io.File
+import com.l0gic0l.materialaudiobook.data.Spot
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /** Keeps the player going while the app is away, and shows it to Android, headsets and cars. */
 class PlayService : MediaLibraryService() {
@@ -39,18 +42,42 @@ class PlayService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, Remote(app), Shelves()).setSessionActivity(open)
             // Covers on a server of the person's own need the sign-in too.
             .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader.Builder(this).setDataSourceFactory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(app.http.client))).build()))
-            .setMediaButtonPreferences(
-                listOf(
-                    CommandButton.Builder(CommandButton.ICON_SKIP_BACK).setDisplayName("Back").setSessionCommand(BACK).setSlots(CommandButton.SLOT_BACK).build(),
-                    CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD).setDisplayName("Forward").setSessionCommand(FORWARD).setSlots(CommandButton.SLOT_FORWARD).build(),
-                    CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED).setDisplayName("Bookmark").setSessionCommand(MARK).setSlots(CommandButton.SLOT_OVERFLOW).build(),
-                ),
-            ).build()
+            .setMediaButtonPreferences(buttons(app.player.now.value.speed)).build()
+        watch()
     }
+
+    private fun buttons(speed: Float): List<CommandButton> {
+        val p = app.library.now.prefs
+        val back = when (p.back) { 5 -> CommandButton.ICON_SKIP_BACK_5; 10 -> CommandButton.ICON_SKIP_BACK_10; 15 -> CommandButton.ICON_SKIP_BACK_15; 30 -> CommandButton.ICON_SKIP_BACK_30; else -> CommandButton.ICON_SKIP_BACK }
+        val forward = when (p.forward) { 10 -> CommandButton.ICON_SKIP_FORWARD_10; 15 -> CommandButton.ICON_SKIP_FORWARD_15; 30 -> CommandButton.ICON_SKIP_FORWARD_30; else -> CommandButton.ICON_SKIP_FORWARD }
+        val fast = when (speed) { 1f -> CommandButton.ICON_PLAYBACK_SPEED_1_0; 1.2f -> CommandButton.ICON_PLAYBACK_SPEED_1_2; 1.5f -> CommandButton.ICON_PLAYBACK_SPEED_1_5; 1.8f -> CommandButton.ICON_PLAYBACK_SPEED_1_8; 2f -> CommandButton.ICON_PLAYBACK_SPEED_2_0; else -> CommandButton.ICON_PLAYBACK_SPEED }
+        return listOf(
+            CommandButton.Builder(back).setDisplayName("Back ${p.back} seconds").setSessionCommand(BACK).setSlots(CommandButton.SLOT_BACK).build(),
+            CommandButton.Builder(forward).setDisplayName("Forward ${p.forward} seconds").setSessionCommand(FORWARD).setSlots(CommandButton.SLOT_FORWARD).build(),
+            CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED).setDisplayName("Bookmark").setSessionCommand(MARK).setSlots(CommandButton.SLOT_OVERFLOW).build(),
+            CommandButton.Builder(fast).setDisplayName("Speed").setSessionCommand(SPEED).setSlots(CommandButton.SLOT_OVERFLOW).build(),
+        )
+    }
+
+    /** Tells the car when what it shows has changed. */
+    private fun watch() {
+        val shelf = app.library.state
+        watching = app.scope.launch {
+            launch { combine(app.player.now, shelf) { n, s -> Triple(n.speed, s.prefs.back, s.prefs.forward) }.distinctUntilChanged().drop(1).collect { session?.setMediaButtonPreferences(buttons(it.first)) } }
+            launch {
+                combine(app.player.now, shelf) { n, s -> Triple(n.book to s.books.map { it.id to it.downloaded }, s.books.map { it.series to it.shelves }, s.book(n.book)?.chapterAt(s.of(s.book(n.book)!!).spot)) }.distinctUntilChanged().drop(1).collect {
+                    val car = Car(shelf.value, app.player.book) { b -> Covers.of(this@PlayService, b) }
+                    for (id in listOf(Car.LISTEN, Car.CHAPTERS, Car.DOWNLOADED, Car.LIBRARY)) session?.notifyChildrenChanged(id, car.inside(id)!!.size, null)
+                }
+            }
+        }
+    }
+    private var watching: Job? = null
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        watching?.cancel()
         app.library.flush()
         session?.release()
         session = null
@@ -79,42 +106,49 @@ class PlayService : MediaLibraryService() {
     private inner class Shelves : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
             MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(BACK).add(FORWARD).add(MARK).build()).build()
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(BACK).add(FORWARD).add(MARK).add(SPEED).build()).build()
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
             when (command.customAction) {
                 BACK.customAction -> app.player.skip(-app.library.now.prefs.back)
                 FORWARD.customAction -> app.player.skip(app.library.now.prefs.forward)
                 MARK.customAction -> app.player.bookmark()
+                SPEED.customAction -> app.player.now.value.speed.let { now -> app.player.speed(SPEEDS.firstOrNull { it > now + 0.01f } ?: SPEEDS[0]) }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
+        private fun car() = Car(app.library.now, app.player.book) { Covers.of(this@PlayService, it) }
+
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Material Audiobook"), params))
+            Futures.immediateFuture(LibraryResult.ofItem(car().root(), LibraryParams.Builder().setExtras(Car.style(true)).build()))
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val shelf = app.library.now
-            val items = when {
-                parentId == ROOT -> listOf(folder(CURRENT, "Continue"), folder(ALL, "All books"))
-                parentId == CURRENT -> shelf.current.map(::item)
-                parentId == ALL -> shelf.books.sortedBy { it.title.lowercase() }.map(::item)
-                else -> return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
-            }
-            return Futures.immediateFuture(LibraryResult.ofItemList(items.drop(page * pageSize).take(pageSize), params))
+            val items = car().inside(parentId) ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            return Futures.immediateFuture(LibraryResult.ofItemList(items.paged(page, pageSize), params))
         }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(app.library.now.book(mediaId)?.let { LibraryResult.ofItem(item(it), null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            Futures.immediateFuture(car().find(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+            session.notifySearchResultChanged(browser, query, car().search(query).size, params)
+            return Futures.immediateFuture(LibraryResult.ofVoid(params))
+        }
+
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.immediateFuture(LibraryResult.ofItemList(car().search(query).paged(page, pageSize), params))
+
+        private fun List<MediaItem>.paged(page: Int, size: Int) = drop((page.toLong() * size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).take(size)
 
         /** Another app chose a book, or said a title aloud. */
         override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val shelf = app.library.now
             val asked = mediaItems.firstOrNull()
             val said = asked?.requestMetadata?.searchQuery
-            val book = shelf.book(asked?.mediaId?.substringBefore('/')) ?: shelf.sought(said)
+            val (book, at) = Car.chosen(shelf, asked?.mediaId) ?: shelf.sought(said)?.let { it to null }
                 ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
-            return Futures.immediateFuture(resume(book))
+            return Futures.immediateFuture(resume(book, at))
         }
 
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
@@ -123,26 +157,18 @@ class PlayService : MediaLibraryService() {
         }
 
         /** Loads the book the way the app does, and tells the session the same. */
-        private fun resume(book: Book, load: Boolean = true): MediaSession.MediaItemsWithStartPosition {
-            val at = app.library.now.of(book).let { if (it.finished) com.l0gic0l.materialaudiobook.data.Spot() else it.spot }
-            if (load) app.player.open(book, play = false)
+        private fun resume(book: Book, to: Spot? = null, load: Boolean = true): MediaSession.MediaItemsWithStartPosition {
+            val at = to ?: app.library.now.of(book).let { if (it.finished) Spot() else it.spot }
+            if (load) app.player.open(book, at, play = false)
             return MediaSession.MediaItemsWithStartPosition(app.player.itemsOf(book), at.track, at.at)
         }
-
-        private fun folder(id: String, title: String) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS).build()).build()
-
-        private fun item(book: Book) = MediaItem.Builder().setMediaId(book.id).setMediaMetadata(
-            MediaMetadata.Builder().setTitle(book.title).setArtist(book.author).setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                .setArtworkUri(book.cover?.let { if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it) }).build(),
-        ).build()
     }
 
     companion object {
-        private const val ROOT = "root"
-        private const val CURRENT = "current"
-        private const val ALL = "all"
         private val BACK = SessionCommand("back", Bundle.EMPTY)
         private val FORWARD = SessionCommand("forward", Bundle.EMPTY)
+        private val SPEED = SessionCommand("speed", Bundle.EMPTY)
+        private val SPEEDS = listOf(1f, 1.2f, 1.5f, 1.8f, 2f)
         private val MARK = SessionCommand("bookmark", Bundle.EMPTY)
 
         fun intent(context: Context) = Intent(context, PlayService::class.java)

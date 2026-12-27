@@ -341,4 +341,15 @@ class ScreensTest {
         // The same title twice would leave two rows that nobody can tell apart.
         pages.flatMap { p -> p.groups.flatMap { it.rows }.map { it.title } }.let { assertEquals(it.toSet().size, it.size) }
     }
+
+    @Test fun `statistics`() {
+        fill()
+        val today = LocalDate.now()
+        for (m in 0..9) for ((id, h) in listOf("pride" to 7 - m % 4, "time" to m % 3, "sherlock" to 2)) model.library.listened(h * 3600L, today.minusMonths(m.toLong()), model.library.now.book(id))
+        show()
+        rule.onNodeWithText("in a row").performClick()
+        rule.onNodeWithText("When you will finish").assertExists()
+        shot("stats")
+        rule.onNodeWithText("Authors").performScrollTo(); shot("stats_authors")
+    }
 }

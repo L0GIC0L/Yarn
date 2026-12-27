@@ -5,12 +5,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -286,10 +288,14 @@ private fun Covers(pile: Pile, modifier: Modifier, shape: Shape, gap: Int) {
     val first = pile.books[0]
     if (pile.books.size == 1) Cover(first.cover, first.title, first.author, modifier, shape)
     else Surface(modifier.aspectRatio(1f), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(gap.dp), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        // Two or three lie over each other like cards, more of them side by side.
+        if (pile.books.size < 4) BoxWithConstraints(Modifier.padding(gap.dp)) {
+            val n = pile.books.size
+            val wide = maxWidth * (if (n == 2) 0.68f else 0.56f)
+            pile.books.forEachIndexed { i, b -> ((maxWidth - wide) * (i / (n - 1f))).let { at -> Cover(b.cover, b.title, b.author, Modifier.offset(at, at).size(wide), corner((gap * 2.5f).dp)) } }
+        } else Column(Modifier.padding(gap.dp), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
             for (row in pile.books.take(4).chunked(2)) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                 for (b in row) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Cover(b.cover, b.title, b.author, Modifier.fillMaxWidth(), corner((gap * 2.5f).dp)) }
-                if (row.size == 1) Box(Modifier.weight(1f))
             }
         }
     }
@@ -312,6 +318,7 @@ private fun Tile(pile: Pile, shelf: Shelf, numbered: Boolean, chosen: Boolean?, 
             Box {
                 Covers(pile, Modifier.fillMaxWidth(), corner(28.dp), 8)
                 if (chosen != null) Choice(chosen, Modifier.align(Alignment.TopEnd).padding(8.dp))
+                else if (one && book.fresh > 0) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shape = corner(14.dp), color = MaterialTheme.colorScheme.tertiary) { Text("${book.fresh} new", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) }
                 else if (one && (part == 1f || book.onDevice && book.tracks.any { it.file != null })) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shape = corner(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Icon(if (part == 1f) Icons.Rounded.Check else Icons.Rounded.DownloadDone, if (part == 1f) "Finished" else "Downloaded", Modifier.padding(5.dp).size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }

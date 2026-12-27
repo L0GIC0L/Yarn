@@ -18,6 +18,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.l0gic0l.materialaudiobook.AudiobookApp
+import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Track
@@ -52,32 +53,54 @@ class Downloads(private val context: Context) {
 
     fun start(id: String, wifiOnly: Boolean) {
         going.update { it + (id to Fetching()) }
-        // Android calls a network connected only when the internet is behind it, which a server at home can do without.
-        val home = AudiobookApp.of(context).library.now.book(id)?.tracks?.all { it.onDevice || it.url.toHttpUrlOrNull()?.let { u -> Links.isHome(u.host) } == true } == true
-        val network = if (wifiOnly) NetworkType.UNMETERED else if (home) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
+        WorkManager.getInstance(context).cancelUniqueWork("ahead-$id")
         val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id)).addTag(BOOK)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .setConstraints(constraints(AudiobookApp.of(context).library.now.book(id), wifiOnly))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
         // Android only starts work at once that waits for nothing but the network.
         request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         WorkManager.getInstance(context).enqueueUniqueWork("book-$id", ExistingWorkPolicy.REPLACE, request.build())
     }
 
+    /** Fetches the parts of a book that come next, without a word, where the whole book is not on its way already. */
+    fun ahead(id: String) {
+        if (id in going.value) return
+        val shelf = AudiobookApp.of(context).library.now
+        val book = shelf.book(id) ?: return
+        if (wanted(book, shelf.of(book).spot.track, shelf.prefs.ahead).isEmpty()) return
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id, AHEAD to true)).setConstraints(constraints(book, shelf.prefs.wifiOnly)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+        WorkManager.getInstance(context).enqueueUniqueWork("ahead-$id", ExistingWorkPolicy.KEEP, request.build())
+    }
+
+    private fun constraints(book: Book?, wifiOnly: Boolean): Constraints {
+        // Android calls a network connected only when the internet is behind it, which a server at home can do without.
+        val home = book?.tracks?.all { it.onDevice || it.url.toHttpUrlOrNull()?.let { u -> Links.isHome(u.host) } == true } == true
+        return Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else if (home) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED).build()
+    }
+
     fun stop(id: String) {
+        WorkManager.getInstance(context).cancelUniqueWork("ahead-$id")
         WorkManager.getInstance(context).cancelUniqueWork("book-$id")
         going.update { it - id }
     }
 
-    companion object { internal const val BOOK = "book" }
+    companion object { 
+        internal const val BOOK = "book"
+        internal const val AHEAD = "ahead"
+
+        /** The tracks to fetch so that the one at [at] and [n] after it are there. */
+        internal fun wanted(book: Book, at: Int, n: Int): List<Int> = if (n == 0) emptyList() else (at..at + n).filter { i -> book.tracks.getOrNull(i)?.onDevice == false }
+    }
 }
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val app get() = AudiobookApp.of(applicationContext)
     private val id = params.inputData.getString(Downloads.BOOK).orEmpty()
+    private val ahead = params.inputData.getBoolean(Downloads.AHEAD, false)
 
     override suspend fun doWork(): Result {
         val book = app.library.now.book(id) ?: return Result.failure()
-        fun tell(f: Fetching) = app.downloads.going.update { it + (id to f) }
+        fun tell(f: Fetching) = if (ahead) Unit else app.downloads.going.update { it + (id to f) }
         runCatching { setForeground(getForegroundInfo()) }
         return try {
             val folder = app.library.folderOf(id).apply { mkdirs() }
@@ -87,6 +110,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val copies = withContext(Dispatchers.IO) { app.library.copiesOf(book) }
             for ((i, track) in book.tracks.withIndex()) {
                 if (track.onDevice && (track.file == null || copies[i] != null)) continue
+                // The person listens on meanwhile, so what is wanted is asked each time.
+                if (ahead && i !in app.library.now.let { s -> Downloads.wanted(s.book(id) ?: book, s.of(book).spot.track, s.prefs.ahead) }) continue
                 fun part(p: Float) {
                     tell(Fetching((i + p) / book.tracks.size, waiting = false))
                 }
@@ -102,13 +127,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     val at = tracks.indexOfFirst { it.url == track.url }
                     val inside = tags?.marks.orEmpty().takeIf { it.size > 1 && marks.none { m -> m.track == at } }.orEmpty()
                     if (at < 0) this else copy(
-                        tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = kept, bytes = bytes, seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },
+                        tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = kept, bytes = bytes, ahead = ahead, seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },
                         marks = (marks + inside.map { Chapter(it.first, at, it.second) }).sortedWith(compareBy({ it.track }, { it.at })),
                     )
                 }
                 getSystem().notify(NOTE, note(book.title, (i + 1) * 100 / book.tracks.size))
             }
-            app.downloads.going.update { it - id }
+            if (!ahead) app.downloads.going.update { it - id }
             Result.success()
         } catch (e: CancellationException) {
             throw e

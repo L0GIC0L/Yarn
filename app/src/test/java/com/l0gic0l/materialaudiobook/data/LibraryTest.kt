@@ -136,4 +136,36 @@ class LibraryTest {
         assertEquals(listOf("Classics"), l.now.categories)
         assertEquals("/own.jpg", l.now.book("b")!!.cover)
     }
+
+    @Test fun `statistics by month and author`() = runTest {
+        val l = library()
+        val today = LocalDate.of(2026, 3, 10)
+        val b = book("1", "2").copy(author = "Jane Austen", tracks = listOf(Track("1", "1", 7200.0)))
+        l.add(b)
+        l.listened(1800, today, b)
+        l.listened(1800, today.minusDays(1), b)
+        l.listened(600, LocalDate.of(2026, 1, 3))
+        l.progress("b") { copy(heard = 1, spot = Spot(0, 0), speed = 2f) }
+        val stats = Stats(l.now, today)
+        assertEquals(4200L, stats.seconds)
+        assertEquals(listOf(600L, 0L, 3600L), stats.months.takeLast(3).map { it.second })
+        assertEquals(12, stats.months.size)
+        assertEquals(listOf("Jane Austen" to 3600L), stats.authors)
+        assertEquals(1800L, stats.pace)
+        // An hour is left at double speed, which is two days of half an hour.
+        assertEquals(today.plusDays(2), stats.ends(l.now.books[0]))
+        // What was heard outlives the book, and comes along in a backup without counting twice.
+        val text = l.backup()
+        l.remove("b")
+        l.restore(text)
+        assertEquals(listOf("Jane Austen" to 3600L), Stats(l.now, today).authors)
+    }
+
+    @Test fun `copies that came ahead go once they are heard`() = runTest {
+        val l = library()
+        l.add(book("1", "2", "3"))
+        l.change("b") { copy(tracks = tracks.mapIndexed { i, t -> t.copy(file = "$i", ahead = i != 1) }) }
+        l.clearHeard("b", 2)
+        assertEquals(listOf(null, "1", "2"), l.now.books[0].tracks.map { it.file })
+    }
 }

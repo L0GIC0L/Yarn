@@ -55,10 +55,13 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val PLAYER = "com.l0gic0l.materialaudiobook.PLAYER"
+        /** Opens the page of the book whose id comes along. */
+        const val BOOK = "com.l0gic0l.materialaudiobook.BOOK"
         const val RESUME = "com.l0gic0l.materialaudiobook.RESUME"
 
         internal fun openingOf(intent: Intent?): Opening? = when (intent?.action) {
             PLAYER -> Opening(player = true)
+            BOOK -> Opening(book = intent.getStringExtra(BOOK))
             RESUME -> Opening(player = true, play = true)
             MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> Opening(said = intent.getStringExtra(SearchManager.QUERY).orEmpty())
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Opening(link = it) }

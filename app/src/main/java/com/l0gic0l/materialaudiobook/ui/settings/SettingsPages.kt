@@ -93,9 +93,10 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions):
             switch("Turning shapes", "Behind the cover, while there is sound", Icons.Rounded.Interests, p.spin) { copy(spin = it) }
             switch("Colors from the cover", "Every book has its own", Icons.Rounded.Image, p.coverColor) { copy(coverColor = it) }
         })),
-        SettingPage("sound", "Sound", "Louder voices, equalizer, silence", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
+        SettingPage("sound", "Sound", "Even volume, equalizer, silence", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
             pick("Equalizer", "Which pitches come out stronger", Icons.Rounded.Equalizer, SoundShape.entries, p.sound, { it.label }) { copy(sound = it) }
             pick("Louder", "For quiet recordings, in decibels", Icons.AutoMirrored.Rounded.VolumeUp, listOf(0, 1, 2, 3, 4), p.boost, { if (it == 0) "Off" else "+${it * 3}" }) { copy(boost = it) }
+            switch("Even volume", "Quiet and loud recordings come out alike", Icons.Rounded.Balance, p.evenVolume) { copy(evenVolume = it) }
             switch("Skip silence", "Shortens long pauses of the reader", Icons.Rounded.Compress, p.skipSilence) { copy(skipSilence = it) }
         })),
         SettingPage("sleep", "Falling asleep", "Timer, bedtime, shake to go on", Icons.Rounded.Bedtime, 85f, listOf(
@@ -130,6 +131,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions):
                 for (k in shelf.sources) action(k.name, "${k.kind.label}. Touch to remove.", Icons.Rounded.Dns) { model.library.removeSource(k.id); model.tell("Removed ${k.name}", "Undo") { model.library.addSource(k) } }
                 action("Add a server or catalog", "Audiobookshelf, Jellyfin, a web folder, or any catalog that speaks OPDS", Icons.Rounded.Add, act.server)
             },
+            group("Podcasts") { switch("Tell me about new episodes", "Looks twice a day", Icons.Rounded.Notifications, p.newEpisodes) { copy(newEpisodes = it) } },
             group("On Discover") {
                 for (k in Place.entries) row(k.label, k.about) { SwitchRow(k.label, k.about, Icons.Rounded.Explore, k.name !in p.hidden) { v -> if (v || p.hidden.size < Place.entries.size - 1) model.prefs { copy(hidden = if (v) hidden - k.name else hidden + k.name) } else model.tell("One of them has to stay") } }
             },
@@ -148,6 +150,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions):
             },
             group("When") {
                 switch("On Wi-Fi only", null, Icons.Rounded.Wifi, p.wifiOnly) { copy(wifiOnly = it) }
+                pick("Keep the next parts here", "Fetched while you listen, and cleared once heard", Icons.Rounded.AutoMode, listOf(0, 1, 3, 5, 10), p.ahead, { if (it == 0) "Off" else "$it" }) { copy(ahead = it) }
                 switch("Download what I add", null, Icons.Rounded.DownloadForOffline, p.downloadOnAdd) { copy(downloadOnAdd = it) }
                 switch("Delete finished books", "The download only. The book stays in the library.", Icons.Rounded.AutoDelete, p.deleteFinished) { copy(deleteFinished = it) }
             },

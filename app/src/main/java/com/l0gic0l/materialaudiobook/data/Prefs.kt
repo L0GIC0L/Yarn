@@ -51,6 +51,8 @@ data class UiPrefs(
     val smartRewind: Boolean = true,
     val rewind: Rewind = Rewind.USUAL,
     val skipSilence: Boolean = false,
+    /** Brings loud and quiet recordings to the same volume. */
+    val evenVolume: Boolean = false,
     /** Plays on while another app makes a sound. */
     val playOver: Boolean = false,
     /** Stops when the headphones come off. */
@@ -81,6 +83,10 @@ data class UiPrefs(
     val folder: String = "",
     val wifiOnly: Boolean = true,
     val downloadOnAdd: Boolean = false,
+    /** Downloads this many parts ahead of where the person listens; 0 for none. */
+    val ahead: Int = 0,
+    /** Looks for new episodes of podcasts twice a day. */
+    val newEpisodes: Boolean = true,
     val deleteFinished: Boolean = false,
     val smallFiles: Boolean = false,
     /** How much of what was streamed is kept, in MB. */
