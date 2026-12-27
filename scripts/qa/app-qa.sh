@@ -80,7 +80,7 @@ video() {
   tap "Listen" --top
   for _ in $(seq 1 90); do
     dump
-    if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; tap "Close the player"; return 1; fi
+    if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null || find_node "does not give out this video" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; tap "Close the player"; return 1; fi
     adb shell dumpsys media_session | tr -d '\r' | grep -A 40 "$PKG" | grep -qE "state=PLAYING|state=3," && break
     sleep 1
   done
@@ -119,7 +119,7 @@ youtube() {
   sleep 12
   shot youtube-free
   share "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
-  tap "Add this address"
+  tap "Add"
   video "a pasted video" youtube-player || { back; return; }
   expect "Blender" --contains
   tap "Download"
@@ -160,8 +160,8 @@ back
 
 # An address of the Internet Archive.
 share "https://archive.org/details/pride_and_prejudice_librivox"
-expect "Add this address"
-tap "Add this address"
+expect "Add"
+tap "Add"
 below "Copy torrent link"
 shot pasted
 back
@@ -199,8 +199,8 @@ server "Jellyfin" 8096 jellyfin
 folder() {
   adb shell mkdir -p /sdcard/Audiobooks
   tap "Settings"
-  scroll_to "Choose a folder"
-  tap "Choose a folder"
+  scroll_to "Download folder"
+  tap "Download folder"
   sleep 3
   shot folder-picker
   scroll_to "Audiobooks"

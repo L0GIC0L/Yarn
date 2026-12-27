@@ -265,6 +265,10 @@ class SourcesTest {
         assertNull(Links.addressIn("magnet:?xt=urn:btih:00"))
     }
 
+    @Test fun `a video that YouTube holds back is told in plain words`() {
+        for (mark in listOf("'", "\u2019")) assertTrue(YouTube.reason("ERROR: [youtube] NLmz8Ez-mFE: This content isn${mark}t available.").startsWith("YouTube does not give out this video right now."))
+    }
+
     @Test fun `videos and playlists become books`() {
         val one = YouTube.bookOf(parse("""{"id":"v","title":"Story","channel":"C","webpage_url":"https://www.youtube.com/watch?v=v","duration":100,"chapters":[{"title":"A","start_time":0},{"title":"B","start_time":50.5}]}"""), "u")
         assertEquals(listOf(0L, 50_500L), one.chapters.map { it.at })
