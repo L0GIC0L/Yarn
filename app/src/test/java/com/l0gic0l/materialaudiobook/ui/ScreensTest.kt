@@ -374,6 +374,25 @@ class ScreensTest {
         texts.drop(b.id)
     }
 
+    @Test fun `nothing in the player moves while a video loads`() {
+        fill()
+        model.library.add(Book("tube", "My Inventions", "Nikola Tesla", origin = Origin.YOUTUBE, tracks = listOf(Track("My Early Life", "https://www.youtube.com/watch?v=abcdefghijk", 3600.0, page = true))))
+        val b = model.library.now.book("tube")!!
+        val state = mutableStateOf(com.l0gic0l.materialaudiobook.play.Now("tube", playing = true))
+        rule.setContent { AudiobookTheme(model.library.now.prefs) { Surface { com.l0gic0l.materialaudiobook.ui.player.Face(model, b, state.value, { }, { }) { } } } }
+        fun places() = listOf("My Early Life").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot } + listOf("Pause", "Forward 30 seconds", "Speed: 1\u00D7").map { rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        val before = places()
+        rule.runOnUiThread { state.value = state.value.copy(loading = true); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(before, places())
+        repeat(80) { rule.mainClock.advanceTimeBy(50) }
+        rule.onNodeWithText("Asking YouTube", substring = true).assertExists()
+        assertEquals(before, places())
+        captureScreenRoboImage("src/test/screenshots/player_loading.png")
+    }
+
     @Test fun `statistics`() {
         fill()
         val today = LocalDate.now()

@@ -1,5 +1,11 @@
 package com.l0gic0l.materialaudiobook.ui.listen
 
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,7 +70,6 @@ import com.l0gic0l.materialaudiobook.ui.adaptive.Room
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
 import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
-import com.l0gic0l.materialaudiobook.ui.effects.PageBackdrop
 import com.l0gic0l.materialaudiobook.ui.expressive.Badge
 import com.l0gic0l.materialaudiobook.ui.expressive.RollingText
 import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
@@ -74,7 +79,6 @@ import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.motion.rememberTick
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.CoverTheme
-import com.l0gic0l.materialaudiobook.ui.theme.LocalPrefs
 import com.l0gic0l.materialaudiobook.ui.theme.corner
 import java.time.LocalDate
 import java.time.LocalTime
@@ -86,11 +90,10 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit,
     val now by model.player.now.collectAsStateWithLifecycle()
     val greeting = remember { when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" } }
     val wide = LocalRoom.current.let { it == Room.PAIR || it == Room.BOOK }
-    PageScaffold(greeting, null) { inside ->
-        Box(inside.fillMaxSize()) {
-            PageBackdrop(LocalPrefs.current.backdrop, Modifier.matchParentSize())
+    PageScaffold(greeting, null, clear = true) { inside ->
+        Box(inside.fillMaxSize().fadingEdges()) {
             if (shelf.books.isEmpty()) Empty(onAdd, onDiscover)
-            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
+            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
                 val current = shelf.current
                 val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
                 if (wide && hero != null) item("hero") { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { hero(Modifier.weight(1.15f)); Days(shelf, onStats, Modifier.weight(1f).arriving(1), 220.dp) } }
@@ -106,6 +109,13 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit,
             }
         }
     }
+}
+
+/** Lets a list fade out at its top and bottom, where nothing else marks its end. */
+private fun Modifier.fadingEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val edge = 14.dp.toPx() / size.height
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1 - edge to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
 }
 
 /** The book in hand, large, in the colors of its cover. */

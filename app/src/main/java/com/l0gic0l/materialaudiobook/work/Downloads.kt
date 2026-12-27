@@ -133,7 +133,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
                 getSystem().notify(NOTE, note(book.title, (i + 1) * 100 / book.tracks.size))
             }
-            if (!ahead) app.downloads.going.update { it - id }
+            if (!ahead) { app.downloads.going.update { it - id }; if (app.library.now.prefs.writeNew) app.writing.startAll() }
             Result.success()
         } catch (e: CancellationException) {
             throw e

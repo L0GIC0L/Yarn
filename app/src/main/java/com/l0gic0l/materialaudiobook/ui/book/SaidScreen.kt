@@ -64,7 +64,7 @@ fun SaidScreen(model: AppModel, id: String, onPlayer: () -> Unit, onBack: () -> 
     var words by rememberSaveable { mutableStateOf("") }
     val texts = model.app.scribe.texts
     val part by produceState(0f, book, writing[id]) {
-        while (true) { value = withContext(Dispatchers.IO) { if (book.length > 0) (texts.written(book).toFloat() / book.length).coerceIn(0f, 1f) else 0f }; delay(5_000) }
+        while (true) { value = withContext(Dispatchers.IO) { texts.part(book) }; delay(5_000) }
     }
     val found by produceState<List<Found>?>(null, words, part) {
         if (words.isBlank()) { value = null; return@produceState }

@@ -1,5 +1,22 @@
 package com.l0gic0l.materialaudiobook.ui.player
 
+import com.l0gic0l.materialaudiobook.ui.expressive.blockShape
+import com.l0gic0l.materialaudiobook.data.Noise
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.BlurCircular
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Water
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
 import android.content.Intent
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +97,7 @@ internal fun PanelPage(panel: Panel, model: AppModel, book: Book, spot: Spot, no
     Panel.SPEED -> Speed(model, now)
     Panel.SLEEP -> SleepTimer(model, onClose)
     Panel.MARKS -> Marks(model, book, spot, onClose)
+    Panel.SOUNDS -> Sounds(model)
 }
 
 @Composable
@@ -120,6 +138,52 @@ private fun Speed(model: AppModel, now: Now) {
             }
         }
     }
+}
+
+/** What is heard behind the book. While nothing plays, a touch lets it be heard for a moment. */
+@Composable
+private fun Sounds(model: AppModel) {
+    val prefs = model.shelf.collectAsStateWithLifecycle().value.prefs
+    val scheme = MaterialTheme.colorScheme
+    val tick = rememberTick()
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+        Heading("Background sound")
+        val rows = Noise.entries.chunked(3)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            rows.forEachIndexed { y, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    row.forEachIndexed { x, n ->
+                        val on = n == prefs.noise
+                        Surface({ tick(); model.prefs { copy(noise = n) }; model.player.ambience.choose(n, prefs.noiseLevel); model.player.ambience.trial() }, Modifier.weight(1f).semantics { selected = on }, shape = if (on) corner(28.dp) else blockShape(y, rows.size, x, row.size), color = if (on) scheme.primary else scheme.surfaceContainerHighest, contentColor = if (on) scheme.onPrimary else scheme.onSurface) {
+                            Column(Modifier.padding(horizontal = 4.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(n.icon, null)
+                                Text(n.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text("How loud", Modifier.padding(start = 24.dp, top = 20.dp), style = MaterialTheme.typography.titleMedium)
+        // Kept while the finger moves, and written down once it lets go.
+        var level by remember(prefs.noiseLevel) { mutableFloatStateOf(prefs.noiseLevel.toFloat()) }
+        Slider(level, { level = it; model.player.ambience.choose(prefs.noise, it.roundToInt()) }, Modifier.padding(horizontal = 24.dp).semantics { contentDescription = "How loud the background is" }, enabled = prefs.noise != Noise.NONE, onValueChangeFinished = { model.prefs { copy(noiseLevel = level.roundToInt()) }; model.player.ambience.trial() }, valueRange = 2f..100f)
+        Text("It plays along with the book, and gets quieter with it when the sleep timer runs out.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+    }
+}
+
+private val Noise.icon: ImageVector get() = when (this) {
+    Noise.NONE -> Icons.AutoMirrored.Rounded.VolumeOff
+    Noise.RAIN -> Icons.Rounded.WaterDrop
+    Noise.STORM -> Icons.Rounded.Thunderstorm
+    Noise.WAVES -> Icons.Rounded.Waves
+    Noise.STREAM -> Icons.Rounded.Water
+    Noise.WIND -> Icons.Rounded.Air
+    Noise.FIRE -> Icons.Rounded.LocalFireDepartment
+    Noise.NIGHT -> Icons.Rounded.Nightlight
+    Noise.WHITE -> Icons.Rounded.Grain
+    Noise.PINK -> Icons.Rounded.BlurOn
+    Noise.BROWN -> Icons.Rounded.BlurCircular
 }
 
 @Composable

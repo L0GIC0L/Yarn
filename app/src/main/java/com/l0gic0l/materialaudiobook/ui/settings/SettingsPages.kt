@@ -1,5 +1,8 @@
 package com.l0gic0l.materialaudiobook.ui.settings
 
+import com.l0gic0l.materialaudiobook.work.Writing
+import com.l0gic0l.materialaudiobook.work.Fetching
+import com.l0gic0l.materialaudiobook.data.Noise
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.compose.material.icons.Icons
@@ -58,7 +61,7 @@ internal class SettingsActions(
 )
 
 /** The speech models on the phone, and the one on its way. */
-internal class Ears(val there: Set<Ear> = emptySet(), val getting: Getting? = null)
+internal class Ears(val there: Set<Ear> = emptySet(), val getting: Getting? = null, /** How writing down the downloads goes. */ val writing: Fetching? = null, /** How many books are downloaded, and how many of them are written down. */ val books: Int = 0, val written: Int = 0)
 
 private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
@@ -106,6 +109,23 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 pick("Size of the words", null, Icons.Rounded.FormatSize, TextSize.entries, p.textSize, { it.label }) { copy(textSize = it) }
                 switch("Use the captions of videos", "Where YouTube has them. Off, the phone always listens for itself.", Icons.Rounded.ClosedCaption, p.captions) { copy(captions = it) }
             },
+            group("Ahead of time") {
+                val w = ears.writing
+                action(
+                    "Write down my downloads",
+                    when {
+                        w?.trouble != null -> w.trouble
+                        w != null && w.waiting -> if (p.writeCharging) "Waits for the charger. Touch to stop." else "About to begin. Touch to stop."
+                        w != null -> "${(w.part * 100).toInt()}% is done. Touch to stop."
+                        ears.books == 0 -> "Nothing is downloaded yet"
+                        ears.written == ears.books -> "All ${ears.books} are written down, so reading along needs no more power"
+                        else -> "${ears.written} of ${ears.books} books are done. Reading along needs hardly any power once they are."
+                    }, if (ears.books > 0 && ears.written == ears.books) Icons.Rounded.CheckCircle else Icons.Rounded.AutoStories,
+                ) { if (w != null && w.trouble == null) model.app.writing.stop(Writing.ALL) else if (ears.books > 0) model.writeDownloads() }
+                row("Only while charging", "Writing down whole books") { SwitchRow("Only while charging", "Off, it begins at once", Icons.Rounded.BatteryChargingFull, p.writeCharging) { v -> model.prefs { copy(writeCharging = v) }; if (w?.waiting == true && w.trouble == null) model.app.writing.startAll() } }
+                switch("New downloads as well", "They are written down without asking", Icons.Rounded.AutoMode, p.writeNew) { copy(writeNew = it) }
+                switch("Keep the words with the backups", if (p.backupTo.isEmpty()) "Needs a folder, under Backup and log. They are in the app in any case." else "In ${PhoneFolder.nameOf(p.backupTo)}, as one file", Icons.Rounded.FolderZip, p.backupWords) { copy(backupWords = it) }
+            },
             group("Who listens") {
                 val getting = ears.getting
                 for (e in Ear.entries) {
@@ -126,10 +146,12 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 for (e in ears.there.sorted()) action("Delete the model for ${e.label}", "What it wrote down stays", Icons.Rounded.Delete) { model.app.voices.delete(e) }
             },
         )),
-        SettingPage("sound", "Sound", "Even volume, equalizer, silence", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
+        SettingPage("sound", "Sound", "Rain and noise, volume, equalizer", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
             pick("Equalizer", "Which pitches come out stronger", Icons.Rounded.Equalizer, SoundShape.entries, p.sound, { it.label }) { copy(sound = it) }
             pick("Louder", "For quiet recordings, in decibels", Icons.AutoMirrored.Rounded.VolumeUp, listOf(0, 1, 2, 3, 4), p.boost, { if (it == 0) "Off" else "+${it * 3}" }) { copy(boost = it) }
             switch("Even volume", "Quiet and loud recordings come out alike", Icons.Rounded.Balance, p.evenVolume) { copy(evenVolume = it) }
+            pick("Background sound", "Behind the book, made by the app itself", Icons.Rounded.Grain, Noise.entries, p.noise, { it.label }) { copy(noise = it) }
+            if (p.noise != Noise.NONE) row("How loud the background is", "") { PercentRow("How loud the background is", null, Icons.AutoMirrored.Rounded.VolumeUp, p.noiseLevel, 5..100) { v -> model.prefs { copy(noiseLevel = v) } } }
             switch("Skip silence", "Shortens long pauses of the reader", Icons.Rounded.Compress, p.skipSilence) { copy(skipSilence = it) }
         })),
         SettingPage("sleep", "Falling asleep", "Timer, bedtime, shake to go on", Icons.Rounded.Bedtime, 85f, listOf(
@@ -218,7 +240,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
         SettingPage("data", "Backup and log", "Save, restore, start over", Icons.Rounded.Backup, 335f, listOf(
             group("By hand") {
                 action("Save a backup", "Books, places, bookmarks and settings. Not the audio, nor the keys of servers.", Icons.Rounded.Backup, act.save)
-                action("Restore a backup", "Adds to what is here", Icons.Rounded.Restore, act.load)
+                action("Restore a backup", "Adds to what is here. It also takes the file with the words of your books.", Icons.Rounded.Restore, act.load)
                 action("Save the log", "What the app did and what went wrong. Titles and addresses are in it, but no passwords.", Icons.AutoMirrored.Rounded.Article, act.log)
                 action("Reset settings", "Books and places stay", Icons.Rounded.RestartAlt, act.reset)
             },

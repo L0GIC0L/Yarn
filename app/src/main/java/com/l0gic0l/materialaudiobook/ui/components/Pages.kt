@@ -56,7 +56,7 @@ internal fun roomForLargeTitle(): Boolean = with(LocalDensity.current) { LocalWi
 /**
  * A screen with a back arrow, unless [onBack] is null, and a large title that shrinks into the bar as the page
  * scrolls, or while [typing] needs the room; [actions] sit at the end of the bar and [tabs] below it. A [bottomBar] and a [floating] button
- * stay where they are while the page scrolls.
+ * stay where they are while the page scrolls. A [clear] page has no ground of its own, and shows what lies behind it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +70,7 @@ internal fun PageScaffold(
     typing: Boolean = false,
     bottomBar: (@Composable () -> Unit)? = null,
     floating: @Composable () -> Unit = {},
+    clear: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
     val large = roomForLargeTitle()
@@ -89,10 +90,12 @@ internal fun PageScaffold(
         snackbarHost = { if (messages != null) SnackbarHost(messages) },
         bottomBar = { bottomBar?.invoke() },
         floatingActionButton = floating,
+        containerColor = if (clear) Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             // Nothing marks where the bar ends, as it would beside the rail of a wide screen, or a second page.
-            val clear = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
-            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+            val none = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+            Column(if (clear) Modifier else Modifier.background(MaterialTheme.colorScheme.background)) {
             if (typing && tabs != null) {
                 // The keyboard leaves little room, and what is typed is worth more than the title.
                 Spacer(Modifier.windowInsetsPadding(appBarInsets))
@@ -103,11 +106,11 @@ internal fun PageScaffold(
                     navigationIcon = back,
                     actions = actions,
                     windowInsets = appBarInsets,
-                    colors = clear,
+                    colors = none,
                     scrollBehavior = behaviour,
                 )
             } else {
-                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, colors = clear, scrollBehavior = behaviour)
+                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, colors = none, scrollBehavior = behaviour)
             }
             tabs?.invoke()
             }

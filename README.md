@@ -36,6 +36,7 @@ A page without audio still gives the title, author, description and cover. Then 
 ## Listening
 
 - Speed for each book, skip silence, even volume, voice boost, an equalizer, chapters, bookmarks with notes that can be shared.
+- Rain, storm, waves, a stream, wind, fire, crickets or plain noise behind the book. The app makes these sounds itself, so there is nothing to fetch.
 - A sleep timer that fades out, stops at the end of a chapter, and starts again when you shake the phone.
 - At bedtime the timer starts by itself, between the hours you set.
 - Goes back a little after a pause: the longer the pause, the further.
@@ -56,12 +57,12 @@ to keep it as a quote. What has been written down can be searched, for the place
 
 The phone does the listening itself: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs one of NVIDIA's Parakeet models, one for
 English (104 MB) and one for 25 European languages (488 MB), fetched once when you first want it. It writes down the chapter that plays and the
-next one, or a whole book if you ask. No audio and no text leaves the phone. Videos with captions use those instead.
+next one, a whole book, or everything you have downloaded, at once or while the phone charges. That saves the battery later. No audio and no text leaves the phone. Videos with captions use those instead.
 
 ## Backups and the log
 
 Books, places, bookmarks, quotes, categories and settings go into one file, by hand or by themselves every day, week or month, into a folder
-you choose. The newest five stay. The log says what the app did and what went wrong; it can be saved by hand or beside each backup.
+you choose. The newest five stay. The words of your books lie beside them in `material-audiobook-words.zip`, which can be restored the same way. The log says what the app did and what went wrong; it can be saved by hand or beside each backup.
 It leaves out passwords and keys, but not titles and addresses. The app sends neither anywhere.
 
 ## Your servers

@@ -1,5 +1,9 @@
 package com.l0gic0l.materialaudiobook.ui.settings
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.l0gic0l.materialaudiobook.work.Writing
+import androidx.compose.runtime.produceState
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,10 +171,14 @@ private fun rememberPages(model: AppModel, onServer: () -> Unit): List<SettingPa
     if (resetting) AlertDialog({ resetting = false }, { TextButton({ resetting = false; model.resetPrefs() }) { Text("Reset") } }, dismissButton = { TextButton({ resetting = false }) { Text("Cancel") } }, title = { Text("Reset settings?") }, text = { Text("Your books, places, servers and folders stay.") })
     val there by model.app.voices.there.collectAsStateWithLifecycle()
     val getting by model.app.voices.getting.collectAsStateWithLifecycle()
-    return settingsPages(shelf, model, ears = Ears(there, getting), act = SettingsActions(
+    val writing by model.app.writing.state.collectAsStateWithLifecycle()
+    val count by produceState(0 to 0, shelf.books, writing.keys) {
+        value = withContext(Dispatchers.IO) { val scribe = model.app.scribe; shelf.books.filter { scribe.tracksOf(it, false).isNotEmpty() }.let { all -> all.size to all.count(scribe::done) } }
+    }
+    return settingsPages(shelf, model, ears = Ears(there, getting, writing[Writing.ALL], count.first, count.second), act = SettingsActions(
         save = { save.launch("material-audiobook.json") },
         // Some file managers do not know that a backup is JSON.
-        load = { load.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+        load = { load.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "text/plain")) },
         backups = { backups.launch(null) }, log = { log.launch("material-audiobook-log.txt") }, folder = { folder.launch(null) }, server = onServer, reset = { resetting = true },
         browse = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure { model.tell("No app can open $url") } },
     ))

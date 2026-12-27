@@ -1,13 +1,17 @@
 package com.l0gic0l.materialaudiobook.said
 
+import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
+import java.io.OutputStream
+import java.io.InputStream
+import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.data.AppJson
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Spot
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 
 /** What is said in a track between two times, word by word; [at] has when each word begins. All in milliseconds. */
@@ -21,31 +25,94 @@ data class Found(val spot: Spot, val before: String, val match: String, val afte
 
 /** Keeps what has been written down, in one file for each track. Every line of it is a [Piece]. */
 class Texts(private val dir: File) {
-    private val open = ConcurrentHashMap<File, MutableStateFlow<List<Piece>>>()
+    /** The tracks that were looked at last. All words of a full library would not fit into memory. */
+    private val open = LinkedHashMap<File, MutableStateFlow<List<Piece>>>(16, 0.75f, true)
+    /** Which stretches are written down, without their words. */
+    private val spans = HashMap<File, List<Piece>>()
 
     private fun folder(book: String) = File(dir, book.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString(""))
     private fun file(book: String, url: String) = File(folder(book), url.hashCode().toUInt().toString(16) + ".txt")
-    private fun flow(book: String, url: String) = file(book, url).let { f -> open.getOrPut(f) { MutableStateFlow(read(f)) } }
+    private fun flow(book: String, url: String) = synchronized(this) {
+        val f = file(book, url)
+        open.getOrPut(f) { MutableStateFlow(read(f)) }.also {
+            val old = open.entries.iterator()
+            while (open.size > OPEN && old.hasNext()) old.next().let { (k, v) -> if (k != f && v.subscriptionCount.value == 0) old.remove() }
+        }
+    }
+    private fun peek(f: File): List<Piece> = synchronized(this) { open[f]?.value } ?: read(f)
+    private fun spansOf(book: String, url: String): List<Piece> = synchronized(this) { file(book, url).let { f -> spans.getOrPut(f) { peek(f).map { Piece(it.from, it.until) } } } }
 
     private fun read(f: File): List<Piece> = if (!f.exists()) emptyList() else f.readLines().mapNotNull { l -> runCatching { AppJson.decodeFromString(Piece.serializer(), l) }.getOrNull()?.takeIf { it.words.size == it.at.size } }.sortedBy { it.from }
 
     /** The pieces of the track at [url], in order. */
     fun of(book: String, url: String): StateFlow<List<Piece>> = flow(book, url)
 
-    fun add(book: String, url: String, piece: Piece) {
+    /** Keeps [new], but for what somebody else has written down meanwhile. */
+    fun add(book: String, url: String, new: Piece) = synchronized(this) {
         val f = file(book, url)
-        synchronized(this) { f.parentFile?.mkdirs(); f.appendText(AppJson.encodeToString(Piece.serializer(), piece) + "\n") }
-        flow(book, url).update { all -> (all + piece).sortedBy { it.from } }
+        val had = spansOf(book, url)
+        if (gap(had, new.from, new.until) == null && had.any { it.until > new.from }) return@synchronized
+        val free = new.at.indices.filter { i -> had.none { new.at[i] in it.from until it.until } }
+        val piece = if (free.size == new.at.size) new else new.copy(words = free.map { new.words[it] }, at = free.map { new.at[it] })
+        f.parentFile?.mkdirs()
+        f.appendText(AppJson.encodeToString(Piece.serializer(), piece) + "\n")
+        spans[f] = (had + Piece(piece.from, piece.until)).sortedBy { it.from }
+        open[f]?.let { o -> o.value = (o.value + piece).sortedBy { it.from } }
     }
 
-    fun drop(book: String) {
+    /** Where a track ends for whoever does not know how long it is. */
+    private fun end(t: Track) = if (t.seconds > 0) (t.seconds * 1000).toLong() else DAY
+
+    fun gap(book: Book, n: Int, from: Long, until: Long): LongRange? = gap(spansOf(book.id, book.tracks[n].url), from, until)
+
+    /** What is missing of track [n]; null when all of it is there. */
+    fun missing(book: Book, n: Int): LongRange? = book.tracks[n].let { t -> gap(spansOf(book.id, t.url), 0, end(t)) }
+
+    /** Everything that was written down, in one file. */
+    fun pack(to: OutputStream) = ZipOutputStream(to).use { zip ->
+        for (f in dir.walk().filter { it.isFile && it.extension == "txt" }.sorted()) {
+            zip.putNextEntry(ZipEntry("${f.parentFile!!.name}/${f.name}"))
+            synchronized(this) { f.inputStream().use { it.copyTo(zip) } }
+            zip.closeEntry()
+        }
+    }
+
+    /** Takes in what [pack] made. What is here already stays. Says how many parts came. */
+    fun unpack(from: InputStream): Int {
+        var n = 0
+        ZipInputStream(from).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                val (book, name) = NAME.matchEntire(e.name)?.destructured ?: continue
+                val f = File(File(dir, book), name)
+                if (f.exists()) continue
+                synchronized(this) { f.parentFile?.mkdirs(); f.outputStream().use { zip.copyTo(it) }; spans.remove(f); open[f]?.value = read(f) }
+                n++
+            }
+        }
+        return n
+    }
+
+    fun drop(book: String) = synchronized(this) {
         val f = folder(book)
+        spans.keys.removeAll { it.parentFile == f }
         open.keys.filter { it.parentFile == f }.forEach { k -> open.remove(k)?.value = emptyList() }
         f.deleteRecursively()
+        Unit
     }
 
-    /** How many milliseconds of [book] have been written down. */
-    fun written(book: Book): Long = book.tracks.sumOf { t -> flow(book.id, t.url).value.sumOf { it.until - it.from } }
+    /** How much of [book] has been written down, from 0 to 1, or of the tracks [which] of it. */
+    fun part(book: Book, which: List<Int> = book.tracks.indices.toList()): Float {
+        if (which.isEmpty()) return 0f
+        // A track of unknown length counts like the others do on average, and only once it is whole.
+        val known = which.map { book.tracks[it].seconds * 1000 }.filter { it > 0 }
+        val mean = if (known.isEmpty()) 1.0 else known.average()
+        val done = which.sumOf { n ->
+            val t = book.tracks[n]
+            if (t.seconds > 0) spansOf(book.id, t.url).sumOf { (minOf(it.until, end(t)) - it.from).coerceAtLeast(0) }.toDouble().coerceAtMost(t.seconds * 1000) else if (missing(book, n) == null) mean else 0.0
+        }
+        return (done / which.sumOf { n -> (book.tracks[n].seconds * 1000).takeIf { it > 0 } ?: mean }).toFloat().coerceIn(0f, 1f)
+    }
 
     /** Every place in [book] where the words are said in this order. The last one may be only begun. */
     fun find(book: Book, words: String, most: Int = 200): List<Found> {
@@ -53,7 +120,7 @@ class Texts(private val dir: File) {
         if (asked.isEmpty()) return emptyList()
         val found = ArrayList<Found>()
         for ((n, t) in book.tracks.withIndex()) {
-            val all = wordsOf(flow(book.id, t.url).value)
+            val all = wordsOf(peek(file(book.id, t.url)))
             val plain = all.map { bare(it.text) }
             for (i in 0..all.size - asked.size) {
                 if (!asked.indices.all { k -> if (k == asked.lastIndex) plain[i + k].startsWith(asked[k]) else plain[i + k] == asked[k] }) continue
@@ -66,6 +133,10 @@ class Texts(private val dir: File) {
     }
 
     companion object {
+        private const val OPEN = 8
+        const val DAY = 24 * 3600_000L
+        private val NAME = Regex("([\\p{L}\\p{N}_-]+)/([0-9a-f]+\\.txt)")
+
         private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
         fun wordsOf(pieces: List<Piece>): List<Word> = pieces.flatMap { p -> p.words.indices.map { Word(p.words[it], p.at[it]) } }

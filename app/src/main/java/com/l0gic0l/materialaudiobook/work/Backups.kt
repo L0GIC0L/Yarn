@@ -1,5 +1,6 @@
 package com.l0gic0l.materialaudiobook.work
 
+import java.io.ByteArrayOutputStream
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -24,6 +25,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val day = LocalDate.now()
             app.outside.write(prefs.backupTo, "$BACKUP$day.json", "application/json", app.library.backup().toByteArray())
             if (prefs.backupLog) app.outside.write(prefs.backupTo, "$LOG$day.txt", "text/plain", Journal.text().toByteArray())
+            if (prefs.backupWords) words(app)
             app.outside.prune(prefs.backupTo, BACKUP, KEPT)
             app.outside.prune(prefs.backupTo, LOG, KEPT)
             app.library.prefs { copy(backedUp = System.currentTimeMillis(), backupTrouble = "") }
@@ -42,6 +44,14 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         /** How many of each stay. */
         const val KEPT = 5
         private const val NAME = "backup"
+        /** What was written down. There is one of it, as it only ever grows. */
+        internal const val WORDS = "material-audiobook-words.zip"
+
+        /** Puts what was written down into the folder for backups. */
+        internal fun words(app: AudiobookApp) {
+            val bytes = ByteArrayOutputStream().also(app.scribe.texts::pack).toByteArray()
+            if (bytes.size > 100) app.outside.write(app.library.now.prefs.backupTo, WORDS, "application/zip", bytes)
+        }
 
         /** Backs up now and then every [days] days; never when that is 0. */
         fun every(context: Context, days: Int) {

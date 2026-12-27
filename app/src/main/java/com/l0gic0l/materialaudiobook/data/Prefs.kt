@@ -20,6 +20,9 @@ enum class Ear(val label: String, val about: String, val bytes: Long, val url: S
 }
 private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
 
+/** Sounds to play behind a book. The app makes them itself. */
+enum class Noise(val label: String) { NONE("Off"), RAIN("Rain"), STORM("Storm"), WAVES("Waves"), STREAM("Stream"), WIND("Wind"), FIRE("Fire"), NIGHT("Crickets"), WHITE("White noise"), PINK("Pink noise"), BROWN("Brown noise") }
+
 /** How large the words are while reading along, in sp. */
 enum class TextSize(val label: String, val sp: Int) { SMALL("Small", 20), MEDIUM("Medium", 26), LARGE("Large", 34) }
 
@@ -77,6 +80,15 @@ data class UiPrefs(
     val textSize: TextSize = TextSize.MEDIUM,
     /** Takes the captions of a video where it has any, instead of listening to it. */
     val captions: Boolean = true,
+    /** Writes down whole books only while the phone charges. */
+    val writeCharging: Boolean = true,
+    /** Writes down what was downloaded, without being asked. */
+    val writeNew: Boolean = false,
+    /** Puts what was written down beside the backups. */
+    val backupWords: Boolean = true,
+    /** What is heard softly behind a book, and how loud, in percent. */
+    val noise: Noise = Noise.NONE,
+    val noiseLevel: Int = 35,
     /** The screen stays on while the player is open. */
     val awake: Boolean = false,
     /** Shapes turn behind the cover in the player. */

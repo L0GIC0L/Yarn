@@ -55,7 +55,7 @@ class Scribe(private val library: Library, private val player: Player, private v
             val from = if (i == here) (spot.at - 1_000).coerceAtLeast(c.at) else c.at
             // A chapter without an end that anyone knows, and one that lasts for hours, are written down piece by piece.
             val until = minOf(book.chapterEnd(i) ?: Long.MAX_VALUE, from + AHEAD)
-            Texts.gap(texts.of(book.id, book.tracks[c.track].url).value, from, until)?.let { return c.track to it }
+            texts.gap(book, c.track, from, until)?.let { return c.track to it }
         }
         return null
     }
@@ -126,15 +126,25 @@ class Scribe(private val library: Library, private val player: Player, private v
         }
     }
 
-    /** Writes down all of [book] that is missing; [onPart] hears how much is done. */
-    suspend fun writeAll(id: String, onPart: suspend (Float) -> Unit) {
+    /** The tracks of [book] to write down by themselves: all of it, or only what is on the phone. */
+    fun tracksOf(book: Book, all: Boolean): List<Int> = book.tracks.indices.filter { all || book.tracks[it].onDevice }
+
+    /** Whether all of what is on the phone of [book] has been written down. */
+    fun done(book: Book): Boolean = tracksOf(book, false).all { texts.missing(book, it) == null }
+
+    /** Writes down what is missing of [id]: of [all] its tracks, or of those on the phone. [onPart] hears how much is done. */
+    suspend fun writeAll(id: String, all: Boolean = true, onPart: suspend (Float) -> Unit) {
         val book = library.now.book(id) ?: return
-        for (n in book.tracks.indices) while (true) {
-            val until = (book.tracks[n].seconds * 1000).toLong().takeIf { it > 0 } ?: break
-            val gap = Texts.gap(texts.of(id, book.tracks[n].url).value, 0, until) ?: break
-            write(book, n, gap) { onPart((texts.written(book).toFloat() / book.length.coerceAtLeast(1)).coerceIn(0f, 1f)); true }
+        val tracks = tracksOf(book, all)
+        for (n in tracks) while (true) {
+            val gap = texts.missing(book, n) ?: break
+            // Whoever reads along writes too, so it is asked each time what is still missing.
+            write(book, n, gap) { at -> onPart(texts.part(book, tracks)); texts.missing(book, n)?.first?.let { kotlin.math.abs(it - at) < 1_000 } == true }
         }
     }
+
+    /** Lets go of the model, when nobody reads along. */
+    fun rest() { if (!library.now.prefs.readAlong) voices.close() }
 
     private companion object { const val AHEAD = 45 * 60_000L }
 }

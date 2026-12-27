@@ -1,5 +1,9 @@
 package com.l0gic0l.materialaudiobook.ui
 
+import com.l0gic0l.materialaudiobook.ui.effects.PageBackdrop
+import androidx.compose.material3.ShortNavigationBarDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -206,9 +210,12 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open, onSaid = { said(id) }) }
     val listed: @Composable (@Composable () -> Unit) -> Unit = { list -> ListAndBook(beside, pair, list) { id -> book(id) { beside = null } } }
     val mini: @Composable () -> Unit = { MiniPlayer(model, onOpen = { player = true }) }
+    // What drifts behind the Listen page fills the screen, also behind the bars.
+    val drift by animateFloatAsState(if ((route ?: start) == "listen") 1f else 0f, tween(220), label = "backdrop")
     Box(Modifier.fillMaxSize()) {
+        if (drift > 0) PageBackdrop(prefs.backdrop, Modifier.fillMaxSize().graphicsLayer { alpha = drift })
         Row(Modifier.fillMaxSize()) {
-            if (wide) NavigationRail {
+            if (wide) NavigationRail(containerColor = Color.Transparent) {
                 Spacer(Modifier.weight(1f))
                 for (t in Tab.entries) NavigationRailItem(t == tab, { go(t) }, { TabIcon(t, t == tab) }, label = { Text(t.label) })
                 Spacer(Modifier.weight(1f))
@@ -216,7 +223,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
             Column(Modifier.weight(1f).then(if (wide) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier)) {
                 Box(Modifier.weight(1f).notesTouch(motion).consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                     CompositionLocalProvider(LocalReachesBottom provides false) {
-                        Pages(nav, start, motion) { gesture ->
+                        Pages(nav, start, motion, { 1 - drift }) { gesture ->
                             screen("stats", gesture, motion) { e -> StatsScreen(model, ::open) { if (e.resumed) nav.popBackStack() } }
                             screen("listen", gesture, motion) { ListenScreen(model, ::open, onStats = { nav.navigate("stats") { launchSingleTop = true } }, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
                             screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }, covered = beside != null || player, onDownload = { b -> download { b.forEach(model::download) } }) } }
@@ -238,7 +245,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                 // The keyboard leaves no room for the player and the tabs.
                 if (keyboardUp && !player) Unit else if (wide) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))) { mini() } else {
                     mini()
-                    ShortNavigationBar { for (t in Tab.entries) ShortNavigationBarItem(t == tab, { go(t) }, { TabIcon(t, t == tab) }, { Text(t.label) }) }
+                    ShortNavigationBar(containerColor = ShortNavigationBarDefaults.containerColor.let { it.copy(alpha = it.alpha * (1 - drift)) }) { for (t in Tab.entries) ShortNavigationBarItem(t == tab, { go(t) }, { TabIcon(t, t == tab) }, { Text(t.label) }) }
                 }
             }
         }
@@ -293,14 +300,14 @@ private val TABS = Tab.entries.map { it.route }
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() = initialState.destination.route in TABS && targetState.destination.route in TABS
 
 @Composable
-private fun Pages(nav: NavHostController, start: String, motion: ScreenMotion, build: NavGraphBuilder.(BackGestureState) -> Unit) {
+private fun Pages(nav: NavHostController, start: String, motion: ScreenMotion, ground: () -> Float, build: NavGraphBuilder.(BackGestureState) -> Unit) {
     val gesture = rememberBackGesture()
     val come = fadeIn(tween(220, 60)) + scaleIn(tween(280, 60, LinearOutSlowInEasing), 0.96f)
     val go = fadeOut(tween(90))
     NavHost(
         nav, start,
-        // A solid background so screens never show through each other mid-transition.
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        // A solid background so screens never show through each other mid-transition, but for the page with a backdrop.
+        MaterialTheme.colorScheme.background.let { c -> Modifier.fillMaxSize().drawBehind { drawRect(c, alpha = ground()) } },
         enterTransition = { if (betweenTabs()) come else motion.enter(targetState.id) },
         exitTransition = { if (betweenTabs()) go else motion.exit(targetState.id) },
         popEnterTransition = { if (betweenTabs()) come else motion.popEnter(initialState.id) },

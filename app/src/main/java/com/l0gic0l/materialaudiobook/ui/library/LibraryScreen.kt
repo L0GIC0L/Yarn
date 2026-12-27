@@ -259,11 +259,13 @@ internal enum class Ask(val label: String, val icon: ImageVector) {
 @Composable
 private fun Deeds(picked: List<Book>, shelf: Shelf, modifier: Modifier, onAsk: (Ask) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Surface(modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(), shape = corner(32.dp), color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer, shadowElevation = 6.dp) {
+    Surface(modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(), shape = corner(32.dp), color = scheme.surfaceContainerHighest, contentColor = scheme.onSurface, shadowElevation = 6.dp) {
         Row(Modifier.padding(6.dp)) {
             for (a in Ask.entries) {
                 val on = picked.isNotEmpty() && (a != Ask.DOWNLOAD || picked.any { !it.onDevice && it.tracks.isNotEmpty() })
-                Surface({ onAsk(a) }, Modifier.weight(1f), enabled = on, shape = corner(26.dp), color = Color.Transparent, contentColor = (if (a == Ask.REMOVE) scheme.error else scheme.onTertiaryContainer).copy(alpha = if (on) 1f else 0.38f)) {
+                // Red on whatever the wallpaper gives can be hard to see, so it brings its own ground along.
+                val red = a == Ask.REMOVE && on
+                Surface({ onAsk(a) }, Modifier.weight(1f), enabled = on, shape = corner(26.dp), color = if (red) scheme.errorContainer else Color.Transparent, contentColor = if (red) scheme.onErrorContainer else scheme.onSurface.copy(alpha = if (on) 1f else 0.38f)) {
                     Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(a.icon, null)
                         Text(if (a == Ask.FINISH && on && picked.all { shelf.of(it).finished }) "Unheard" else a.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

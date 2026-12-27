@@ -79,6 +79,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Fetches the model [ear], and uses it from then on. */
     fun getEar(ear: Ear) { prefs { copy(ear = ear) }; if (ear !in app.voices.there.value) app.voices.fetch(ear) { tell("The speech model is ready") } }
 
+    /** Writes down the words of every download, and fetches the model first where there is none. */
+    fun writeDownloads() {
+        val start = { app.writing.startAll(); tell(if (library.now.prefs.writeCharging) "Your downloads are written down while the phone charges" else "Writing down your downloads") }
+        if (app.voices.there.value.isNotEmpty()) return start()
+        val ear = library.now.prefs.ear
+        app.voices.fetch(ear) { start() }
+        tell("Fetching the speech model first")
+    }
+
     fun quote(book: Book, spot: Spot, text: String) {
         val mark = Bookmark(System.currentTimeMillis(), spot, quote = text)
         library.progress(book.id) { copy(bookmarks = bookmarks + mark) }
@@ -492,7 +501,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun import(from: Uri) = work("Reading the backup") {
-        val text = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(from)?.use { it.readBytes().decodeToString() } } ?: throw Trouble("That file can't be read.")
+        val bytes = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(from)?.use { it.readBytes() } } ?: throw Trouble("That file can't be read.")
+        // The words of books lie beside the backups as an archive.
+        if (bytes.size > 1 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            val parts = withContext(Dispatchers.IO) { app.scribe.texts.unpack(bytes.inputStream()) }
+            tell(if (parts == 0) "There is nothing new in it" else "Restored the words of $parts parts")
+            return@work
+        }
+        val text = bytes.decodeToString()
         val n = try { library.restore(text) } catch (e: IllegalArgumentException) { throw Trouble("That is not a backup of this app.", e) }
         tell("Restored $n books")
     }

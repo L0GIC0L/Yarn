@@ -120,6 +120,8 @@ class Player(private val context: Context, private val library: Library, client:
     val sources: DataSource.Factory = DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory({ Slices(OkHttpDataSource.Factory(client).createDataSource()) }, ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() })
 
     private val leveler = Leveler()
+    /** What is heard softly behind the book. */
+    val ambience = Ambience(scope)
 
     val exo: ExoPlayer = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
@@ -148,7 +150,10 @@ class Player(private val context: Context, private val library: Library, client:
 
     init {
         exo.addListener(object : Media3Player.Listener {
+            override fun onVolumeChanged(volume: Float) = ambience.with(volume)
+
             override fun onEvents(player: Media3Player, events: Media3Player.Events) {
+                ambience.playing(exo.playWhenReady && exo.playbackSuppressionReason == Media3Player.PLAYBACK_SUPPRESSION_REASON_NONE && (exo.playbackState == Media3Player.STATE_READY || exo.playbackState == Media3Player.STATE_BUFFERING))
                 state.update { it.copy(track = exo.currentMediaItemIndex, playing = exo.playWhenReady && exo.playbackState != Media3Player.STATE_ENDED && exo.playerError == null, loading = exo.playbackState == Media3Player.STATE_BUFFERING, speed = exo.playbackParameters.speed, trouble = if (exo.playbackState == Media3Player.STATE_IDLE) it.trouble else null) }
             }
 
@@ -201,6 +206,7 @@ class Player(private val context: Context, private val library: Library, client:
             library.state.map { it.prefs }.distinctUntilChanged().collect {
                 exo.skipSilenceEnabled = it.skipSilence
                 leveler.on = it.evenVolume
+                ambience.choose(it.noise, it.noiseLevel)
                 exo.setAudioAttributes(SPEECH, !it.playOver)
                 exo.setHandleAudioBecomingNoisy(it.unplugPause)
                 boost()

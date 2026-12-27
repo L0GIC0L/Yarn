@@ -1,5 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui.player
 
+import androidx.compose.material.icons.rounded.Grain
+import com.l0gic0l.materialaudiobook.data.Noise
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -174,7 +176,7 @@ fun MiniPlayer(model: AppModel, onOpen: () -> Unit) {
     }
 }
 
-internal enum class Panel { CHAPTERS, SPEED, SLEEP, MARKS }
+internal enum class Panel { CHAPTERS, SPEED, SLEEP, MARKS, SOUNDS }
 
 /** The whole player. It rises over the app, and a drag down puts it away. */
 @Composable
@@ -209,7 +211,7 @@ fun PlayerScreen(model: AppModel, open: Boolean, onClose: () -> Unit, onBook: (S
 }
 
 @Composable
-private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onSaid: () -> Unit, onBook: () -> Unit) {
+internal fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onSaid: () -> Unit, onBook: () -> Unit) {
     val spot by rememberSpot(model, book, now)
     val prefs = LocalPrefs.current
     val view = LocalView.current
@@ -229,7 +231,11 @@ private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onS
     Column(inside) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
-            Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            val left by model.player.leftAt.collectAsStateWithLifecycle()
+            if (left != null) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Text("Go back", modifier = Modifier.padding(start = 8.dp), maxLines = 1) }
+            } else Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            IconToggleButton(prefs.noise != Noise.NONE, { panel = Panel.SOUNDS }) { Icon(Icons.Rounded.Grain, "Background sound: ${prefs.noise.label}") }
             IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
             IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
         }
@@ -268,7 +274,6 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
     val scheme = MaterialTheme.colorScheme
     val prefs = model.shelf.collectAsStateWithLifecycle().value.prefs
     val sleep by model.player.sleep.collectAsStateWithLifecycle()
-    val left by model.player.leftAt.collectAsStateWithLifecycle()
     val index = book.chapterAt(spot)
     val chapter = book.chapters.getOrNull(index)
     val end = book.chapterEnd(index) ?: model.player.exo.duration.takeIf { it > 0 && now.book == book.id }
@@ -282,7 +287,10 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
     fun ready(then: () -> Unit) { tick(); if (now.book != book.id) model.player.open(book, play = false); then() }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(chapter?.title.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-        Text(listOf(book.title, book.author).filter { it.isNotEmpty() }.joinToString(" \u00B7 "), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        // Said in place of something else: a new line would push the cover up. A skip of some seconds is not worth a word.
+        val asks = playing && now.loading && book.tracks.getOrNull(spot.track)?.let { it.page && it.file == null } == true
+        val asking by produceState(false, asks) { value = false; if (asks) { delay(2_500); value = true } }
+        Text(if (asking) "Asking YouTube. This can take a minute." else listOf(book.title, book.author).filter { it.isNotEmpty() }.joinToString(" \u00B7 "), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.widthIn(max = 520.dp).padding(top = 10.dp)) {
             val value = if (length > 0) (inside.toFloat() / length).coerceIn(0f, 1f) else 0f
             WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (whole) model.player.jump(book.spotAt((f * length).toLong())) else if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
@@ -298,11 +306,6 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
         if (trouble != null) Column(Modifier.widthIn(max = 520.dp).padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(trouble, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = scheme.error)
             FilledTonalButton({ tick(); model.player.again() }, Modifier.padding(top = 6.dp)) { Text("Try again") }
-        } else if (playing && now.loading && book.tracks.getOrNull(spot.track)?.let { it.page && it.file == null } == true) {
-            Text("Asking YouTube. The first time can take a minute.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = scheme.onSurfaceVariant)
-        }
-        AnimatedVisibility(left != null) {
-            FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.padding(top = 6.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Text("Back to where you were", modifier = Modifier.padding(start = 8.dp)) }
         }
         // A key gives way to its neighbor when that one is pressed.
         Row(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(top = 16.dp).height(92.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
