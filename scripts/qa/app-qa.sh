@@ -219,7 +219,6 @@ folder() {
   sleep 5
   if adb shell find /sdcard/Audiobooks -type f -size +10k | grep -q "Emma"; then log "ok: the download is in the chosen folder"; else fail "nothing is in the chosen folder"; fi
   adb shell find /sdcard/Audiobooks -type f | sed 's/^/     /'
-  scroll_up
   tap "Listen" --top
   plays "the copy in the folder"
   sleep 3

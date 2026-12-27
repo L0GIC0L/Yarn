@@ -251,4 +251,18 @@ class ScreensTest {
         assertEquals(Place.YOUTUBE, model.place)
         shot("fewer_places")
     }
+
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-night-xhdpi") fun `unfolded with large letters`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK))
+        model.finds = Finds(Wish(place = Place.LIBRIVOX), listOf("Emma", "Persuasion", "Mansfield Park").map { Hit(it, it, "LibriVox", null, origin = Origin.ARCHIVE) }, page = 1, end = true)
+        show()
+        shot("large_listen")
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("large_player")
+        rule.onNodeWithContentDescription("Close the player").performClick()
+        tab("Discover")
+        rule.onAllNodesWithText("Emma").onLast().performClick()
+        shot("large_discover_book")
+        tab("Settings"); shot("large_settings")
+    }
 }

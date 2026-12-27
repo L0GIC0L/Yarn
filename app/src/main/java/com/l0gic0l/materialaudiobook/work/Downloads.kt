@@ -21,6 +21,7 @@ import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Track
+import com.l0gic0l.materialaudiobook.source.Links
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.await
 import com.l0gic0l.materialaudiobook.source.extension
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -50,8 +52,11 @@ class Downloads(private val context: Context) {
 
     fun start(id: String, wifiOnly: Boolean) {
         going.update { it + (id to Fetching()) }
+        // Android calls a network connected only when the internet is behind it, which a server at home can do without.
+        val home = AudiobookApp.of(context).library.now.book(id)?.tracks?.all { it.onDevice || it.url.toHttpUrlOrNull()?.let { u -> Links.isHome(u.host) } == true } == true
+        val network = if (wifiOnly) NetworkType.UNMETERED else if (home) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(BOOK to id)).addTag(BOOK)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
         // Android only starts work at once that waits for nothing but the network.
         request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
