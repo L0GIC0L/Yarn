@@ -20,6 +20,7 @@ import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.PhoneFolder
 import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.data.SourceKind
+import com.l0gic0l.materialaudiobook.data.Song
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.UiPrefs
 import com.l0gic0l.materialaudiobook.ui.settings.reset
@@ -194,6 +195,33 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 p.copy(trouble = trouble(e))
             }
         }
+    }
+
+    // Music beside the book
+
+    /** What a search for music has found. */
+    var songs by mutableStateOf(Finds())
+        internal set
+    private var humming: Job? = null
+
+    /** Looks for music on YouTube; an address is added at once. */
+    fun findMusic(words: String) {
+        humming?.cancel()
+        if (words.isBlank()) { songs = Finds(); return }
+        songs = Finds(loading = true)
+        humming = scope.launch {
+            songs = try {
+                if (Links.addressIn(words) != null) { app.links.book(words).let { b -> addMusic(songsOf(b)) }; Finds() }
+                else app.youtube.music(words.trim()).let { Finds(hits = it, trouble = if (it.isEmpty()) "Nothing found" else null) }
+            } catch (e: Exception) { Finds(trouble = trouble(e)) }
+        }
+    }
+
+    private fun songsOf(b: Book) = b.tracks.map { Song(it.title.ifEmpty { b.title }, b.author, it.url) }
+
+    fun addMusic(new: List<Song>) { if (new.isNotEmpty()) prefs { copy(music = (music + new).distinctBy { it.url }, musicOn = true) } }
+    fun addMusicFiles(files: List<Uri>) {
+        scope.launch { try { addMusic(songsOf(app.device.files(files))) } catch (e: Exception) { tell(trouble(e)) } }
     }
 
     // Books in several videos

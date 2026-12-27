@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -30,6 +31,7 @@ import com.l0gic0l.materialaudiobook.data.Bookmark
 import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Progress
+import com.l0gic0l.materialaudiobook.data.Song
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.StartPage
 import com.l0gic0l.materialaudiobook.data.ThemeMode
@@ -102,7 +104,7 @@ class ScreensTest {
         tab("Library"); shot("library")
         rule.onNodeWithContentDescription("Show as a list").performClick(); shot("library_list")
         rule.onNodeWithContentDescription("Add a book").performClick(); shot("add")
-        rule.onNodeWithText("A server").performClick(); shot("server")
+        rule.onNodeWithText("Server").performClick(); shot("server")
     }
 
     @Test fun `a book and the player`() {
@@ -126,6 +128,24 @@ class ScreensTest {
         for (p in Panel.entries) { rule.runOnUiThread { panel.value = p }; shot("panel_${p.name.lowercase()}") }
     }
     private val panel = mutableStateOf(Panel.CHAPTERS)
+
+    @Test @Config(qualifiers = "w412dp-h900dp-night-xhdpi") fun `music beside the book`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        val songs = listOf(Song("Gymnop\u00E9die No. 1", "Erik Satie", "https://example.org/1.mp3"), Song("Weightless and a title that goes on for longer", "Marconi Union", "https://example.org/2.mp3"))
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK, music = songs))
+        val shelf = model.library.now
+        val now = model.player.now.value
+        rule.setContent { AudiobookTheme(shelf.prefs) { Surface { PanelPage(Panel.SOUNDS, model, shelf.books[0], Spot(17, 312_000), now) { } } } }
+        rule.onNodeWithText("Music").performClick()
+        rule.onNodeWithContentDescription("Remove ${songs[0].title}").performClick()
+        assertEquals(songs.drop(1), model.library.now.prefs.music)
+        rule.runOnUiThread { model.songs = Finds(hits = listOf(Hit("a", "Clair de Lune", "Claude Debussy", null, 300.0, Origin.YOUTUBE, "https://www.youtube.com/watch?v=a"), Hit("b", "Rain on Me", "Somebody", null, 7200.0, Origin.YOUTUBE, "https://www.youtube.com/watch?v=b"))) }
+        shot("music_found")
+        rule.onAllNodesWithContentDescription("Add").onFirst().performClick()
+        assertEquals(listOf("Marconi Union", "Claude Debussy"), model.library.now.prefs.music.map { it.artist })
+        rule.runOnUiThread { model.findMusic("") }
+        shot("music")
+    }
 
     @Test fun `YouTube on the Discover page`() {
         fill()
@@ -181,7 +201,7 @@ class ScreensTest {
         model.finds = Finds(Wish(place = Place.GUTENBERG), listOf("The Moon-Voyage" to "Jules Verne", "The Time Machine" to "H. G. Wells", "My Lady's Money" to "Wilkie Collins", "Styles" to "Agatha Christie").map { (t, a) -> Hit(t, t, a, null, origin = Origin.ARCHIVE) }, page = 1, end = true)
         show()
         tab("Discover")
-        rule.onNodeWithText("read by a computer voice", substring = true).assertExists()
+        rule.onNodeWithText("Read by a computer voice", substring = true).assertExists()
         shot("gutenberg")
         rule.runOnUiThread { model.finds = Finds(Wish(place = Place.PODCASTS), listOf(Hit("a", "The Magnus Archives", "Rusty Quill", null, origin = Origin.FEED, parts = 200), Hit("b", "A long novel in parts", "Somebody", null, origin = Origin.FEED, parts = 41)), page = 1, end = true) }
         rule.onNodeWithText("Rusty Quill", substring = true).assertExists()

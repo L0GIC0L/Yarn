@@ -214,7 +214,7 @@ internal fun Ears(model: AppModel, modifier: Modifier = Modifier) {
                 if (g.unpacking) LinearWavyProgressIndicator(Modifier.widthIn(max = 360.dp).fillMaxWidth()) else LinearWavyProgressIndicator({ g.part }, Modifier.widthIn(max = 360.dp).fillMaxWidth())
                 if (!g.unpacking) TextButton(model.app.voices::stop) { Text("Stop") }
             } else {
-                Text("The phone listens ahead and writes down every word. Nothing leaves it. It needs a speech model once:", Modifier.widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                Text("Choose a speech model. Nothing leaves the phone.", Modifier.widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                 g?.trouble?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
                 for (e in Ear.entries.filter(model.app.voices::fits)) FilledTonalButton({ tick(); model.getEar(e) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = corner(24.dp), contentPadding = PaddingValues(18.dp, 12.dp)) {
                     Icon(Icons.Rounded.Download, null)

@@ -116,11 +116,10 @@ private fun PageRow(page: SettingPage, index: Int, count: Int, chosen: Boolean, 
     val pressed by press.collectIsPressedAsState()
     val colors = tint(page.turn)
     Surface(onClick, modifier.fillMaxWidth().semantics { if (chosen) selected = true }, shape = pressedStackShape(index, count, pressed || chosen), color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, interactionSource = press) {
-        Row(Modifier.heightIn(min = 80.dp).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             ShapeBadge(page.icon, BADGES[index % BADGES.size], colors.strong, colors.onStrong, size = 52.dp, active = pressed || chosen)
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 Text(page.title, style = MaterialTheme.typography.titleLarge)
-                Text(page.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -185,4 +184,4 @@ private fun rememberPages(model: AppModel, onServer: () -> Unit): List<SettingPa
 }
 
 /** The defaults, but for what says where things of the person are. */
-internal fun UiPrefs.reset() = UiPrefs(folder = folder, backupTo = backupTo, backupDays = backupDays, backupLog = backupLog, backedUp = backedUp, backupTrouble = backupTrouble)
+internal fun UiPrefs.reset() = UiPrefs(folder = folder, backupTo = backupTo, backupDays = backupDays, backupLog = backupLog, backedUp = backedUp, backupTrouble = backupTrouble, music = music)

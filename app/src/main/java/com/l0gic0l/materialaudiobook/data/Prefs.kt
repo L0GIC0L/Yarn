@@ -20,8 +20,21 @@ enum class Ear(val label: String, val about: String, val bytes: Long, val url: S
 }
 private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
 
-/** Sounds to play behind a book. The app makes them itself. */
-enum class Noise(val label: String) { NONE("Off"), RAIN("Rain"), STORM("Storm"), WAVES("Waves"), STREAM("Stream"), WIND("Wind"), FIRE("Fire"), NIGHT("Crickets"), WHITE("White noise"), PINK("Pink noise"), BROWN("Brown noise") }
+/**
+ * Sounds to play behind a book: recordings of [seconds], and three noises that are made and have none. Each [piece] is
+ * heard for that many seconds at most, and up to [sway] faster or slower.
+ */
+enum class Noise(val label: String, val seconds: Int = 0, val piece: Int = 0, val sway: Float = 0f) {
+    NONE("Off"), RAIN("Rain", 150, 50, 0.06f), ROOF("Roof", 164, 50, 0.05f), STORM("Storm", 270, 80, 0.05f), WAVES("Waves", 154, 50, 0.06f), STREAM("Stream", 124, 50, 0.05f), WIND("Wind", 154, 50, 0.08f),
+    FIRE("Fire", 25, 12, 0.07f), NIGHT("Crickets", 104, 40, 0.03f), WHITE("White"), PINK("Pink"), BROWN("Brown");
+
+    /** Where it lies among the assets. */
+    val file: String get() = "sounds/${name.lowercase()}.mp3"
+}
+
+/** A piece of music to play beside a book. */
+@Serializable
+data class Song(val title: String, val artist: String, /** An address on the web, or a content:// one of a file on the phone. */ val url: String)
 
 /** How large the words are while reading along, in sp. */
 enum class TextSize(val label: String, val sp: Int) { SMALL("Small", 20), MEDIUM("Medium", 26), LARGE("Large", 34) }
@@ -89,6 +102,11 @@ data class UiPrefs(
     /** What is heard softly behind a book, and how loud, in percent. */
     val noise: Noise = Noise.NONE,
     val noiseLevel: Int = 35,
+    /** The music beside a book, whether it is heard, in which order, and how loud, in percent. */
+    val music: List<Song> = emptyList(),
+    val musicOn: Boolean = false,
+    val shuffle: Boolean = false,
+    val musicLevel: Int = 30,
     /** The screen stays on while the player is open. */
     val awake: Boolean = false,
     /** Shapes turn behind the cover in the player. */

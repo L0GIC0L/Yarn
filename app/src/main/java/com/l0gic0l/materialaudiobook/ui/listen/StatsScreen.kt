@@ -84,7 +84,7 @@ fun StatsScreen(model: AppModel, onBook: (String) -> Unit, onBack: () -> Unit) {
             }
             Ranking("Authors", stats.authors)
             Ranking("Books", stats.books)
-            if (stats.books.isEmpty()) Text("Hours by author and book are counted from this version on.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
+            if (stats.books.isEmpty()) Text("Nothing counted yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
         })
     }
 }

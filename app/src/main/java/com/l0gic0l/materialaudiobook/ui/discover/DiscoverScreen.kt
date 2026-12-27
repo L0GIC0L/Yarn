@@ -185,9 +185,7 @@ private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBo
                 if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
             }
         }
-        if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
-        if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
-        if (wish.place == Place.RADIO) item("radio", span = { GridItemSpan(maxLineSpan) }) { About("Old radio plays and serials, mostly American, kept by the Internet Archive.") }
+        if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Read by a computer voice") }
         items(finds.hits, key = { it.id }) { h -> 
             val picked = model.picked
             HitTile(h, Modifier.animateItem(), number = picked?.let { it.indexOf(h) + 1 }, onHold = if (h.origin == Origin.YOUTUBE) ({ model.pick(h) }) else null) { if (picked != null && h.origin == Origin.YOUTUBE) model.pick(h) else onBook(model.look(h)) }

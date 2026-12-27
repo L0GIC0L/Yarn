@@ -82,7 +82,6 @@ internal fun PartsPage(model: AppModel, g: Gather, onBook: (String) -> Unit) {
                     OutlinedTextField(g.author, { model.changeGather { copy(author = it) } }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Author") }, shape = corner(20.dp))
                     val missing = Parts.missing(g.parts)
                     if (missing.isNotEmpty()) Text("Not found: ${missing.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = scheme.error, modifier = Modifier.padding(horizontal = 4.dp))
-                    if (taken.size > 1) Text("Drag the handles to change the order.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                 }
             }
             item(STACK) {
@@ -98,10 +97,8 @@ internal fun PartsPage(model: AppModel, g: Gather, onBook: (String) -> Unit) {
                     fun look() { keyboard?.hide(); model.findMore(words) }
                     OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search YouTube") }, shape = corner(28.dp), trailingIcon = { IconButton(::look, enabled = words.isNotBlank()) { Icon(Icons.Rounded.Search, "Search") } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { look() })
                     when {
-                        g.searching -> Row(verticalAlignment = Alignment.CenterVertically) { LoadingIndicator(Modifier.size(40.dp)); Text("Looking for other parts on YouTube", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium) }
+                        g.searching -> Row(verticalAlignment = Alignment.CenterVertically) { LoadingIndicator(Modifier.size(40.dp)); Text("Searching", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium) }
                         g.trouble != null -> Text(g.trouble, style = MaterialTheme.typography.bodyMedium, color = scheme.error)
-                        others.isNotEmpty() -> Text("Touch those that belong to the book.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                        else -> Text("To add a part, search for its title.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     }
                 }
             } else if (others.isNotEmpty()) item("out") { Text("Left out", Modifier.padding(top = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }

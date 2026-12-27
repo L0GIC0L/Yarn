@@ -67,9 +67,10 @@ private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
 
     fun row(title: String, words: String = "", content: @Composable () -> Unit) { list += SettingRow(title, words, content) }
-    fun switch(title: String, about: String?, icon: ImageVector, on: Boolean, enabled: Boolean = true, set: UiPrefs.(Boolean) -> UiPrefs) = row(title, about.orEmpty()) { SwitchRow(title, about, icon, on, enabled) { v -> change { set(v) } } }
+    /** [about] is for the search; only what a person must know before a touch is [said] below the title. */
+    fun switch(title: String, about: String?, icon: ImageVector, on: Boolean, enabled: Boolean = true, said: String? = null, set: UiPrefs.(Boolean) -> UiPrefs) = row(title, about.orEmpty()) { SwitchRow(title, said, icon, on, enabled) { v -> change { set(v) } } }
     fun <T> pick(title: String, about: String?, icon: ImageVector, options: List<T>, now: T, label: (T) -> String, set: UiPrefs.(T) -> UiPrefs) = choose(title, about, icon, options, now, label) { v -> change { set(v) } }
-    fun <T> choose(title: String, about: String?, icon: ImageVector, options: List<T>, now: T, label: (T) -> String, onPick: (T) -> Unit) = row(title, about.orEmpty() + " " + options.joinToString(" ", transform = label)) { ChoiceRow(title, about, icon, options.map(label), options.indexOf(now)) { onPick(options[it]) } }
+    fun <T> choose(title: String, about: String?, icon: ImageVector, options: List<T>, now: T, label: (T) -> String, onPick: (T) -> Unit) = row(title, about.orEmpty() + " " + options.joinToString(" ", transform = label)) { ChoiceRow(title, null, icon, options.map(label), options.indexOf(now)) { onPick(options[it]) } }
     fun action(title: String, about: String?, icon: ImageVector, onClick: () -> Unit) = row(title, about.orEmpty()) { ActionRow(title, about, icon, onClick) }
 }
 
@@ -80,8 +81,8 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
     return listOf(
         SettingPage("playing", "Playing", "Skips, speed, pauses, headsets", Icons.Rounded.PlayCircle, 0f, listOf(
             group("Skips and speed") {
-                pick("Skip back", "Seconds for one press", Icons.Rounded.FastRewind, listOf(5, 10, 15, 30, 60), p.back, { "$it" }) { copy(back = it) }
-                pick("Skip forward", "Seconds for one press", Icons.Rounded.FastForward, listOf(10, 15, 30, 60, 90), p.forward, { "$it" }) { copy(forward = it) }
+                pick("Skip back", "Seconds for one press", Icons.Rounded.FastRewind, listOf(5, 10, 15, 30, 60), p.back, { "$it s" }) { copy(back = it) }
+                pick("Skip forward", "Seconds for one press", Icons.Rounded.FastForward, listOf(10, 15, 30, 60, 90), p.forward, { "$it s" }) { copy(forward = it) }
                 pick("Speed of new books", "Each book can have its own", Icons.Rounded.Speed, listOf(1f, 1.2f, 1.5f, 1.8f, 2f), p.speed, ::times) { copy(speed = it) }
             },
             group("Pauses") {
@@ -91,9 +92,9 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 switch("Play over other apps", "Off, a book pauses for calls and videos", Icons.Rounded.Layers, p.playOver) { copy(playOver = it) }
             },
             group("Next") {
-                switch("Go on with the series", "When a book ends, the next one starts", Icons.AutoMirrored.Rounded.LibraryBooks, p.nextInSeries) { copy(nextInSeries = it) }
+                switch("Play next in series", "When a book ends, the next one starts", Icons.AutoMirrored.Rounded.LibraryBooks, p.nextInSeries) { copy(nextInSeries = it) }
                 switch("Headset buttons skip seconds", "Off, next and previous change the chapter", Icons.Rounded.Headset, p.headsetSkips) { copy(headsetSkips = it) }
-                pick("Goal for each day", "In minutes", Icons.Rounded.Flag, listOf(15, 30, 45, 60, 90), p.goalMinutes, { "$it" }) { copy(goalMinutes = it) }
+                pick("Daily goal", "In minutes", Icons.Rounded.Flag, listOf(15, 30, 45, 60, 90), p.goalMinutes, { "$it min" }) { copy(goalMinutes = it) }
             },
         )),
         SettingPage("player", "Player", "What the big player shows", Icons.Rounded.SmartDisplay, 25f, listOf(group(null) {
@@ -107,7 +108,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
             group("Words") {
                 switch("Words instead of the cover", "The player shows what is said, word by word", Icons.Rounded.Lyrics, p.readAlong) { copy(readAlong = it) }
                 pick("Size of the words", null, Icons.Rounded.FormatSize, TextSize.entries, p.textSize, { it.label }) { copy(textSize = it) }
-                switch("Use the captions of videos", "Where YouTube has them. Off, the phone always listens for itself.", Icons.Rounded.ClosedCaption, p.captions) { copy(captions = it) }
+                switch("Use YouTube captions", "Where YouTube has them. Off, the phone always listens for itself.", Icons.Rounded.ClosedCaption, p.captions) { copy(captions = it) }
             },
             group("Ahead of time") {
                 val w = ears.writing
@@ -115,16 +116,16 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                     "Write down my downloads",
                     when {
                         w?.trouble != null -> w.trouble
-                        w != null && w.waiting -> if (p.writeCharging) "Waits for the charger. Touch to stop." else "About to begin. Touch to stop."
-                        w != null -> "${(w.part * 100).toInt()}% is done. Touch to stop."
-                        ears.books == 0 -> "Nothing is downloaded yet"
-                        ears.written == ears.books -> "All ${ears.books} are written down, so reading along needs no more power"
-                        else -> "${ears.written} of ${ears.books} books are done. Reading along needs hardly any power once they are."
+                        w != null && w.waiting -> if (p.writeCharging) "Waiting for the charger" else "Starting"
+                        w != null -> "${(w.part * 100).toInt()}%, tap to stop"
+                        ears.books == 0 -> "No downloads"
+                        ears.written == ears.books -> "All done"
+                        else -> "${ears.written} of ${ears.books} done"
                     }, if (ears.books > 0 && ears.written == ears.books) Icons.Rounded.CheckCircle else Icons.Rounded.AutoStories,
                 ) { if (w != null && w.trouble == null) model.app.writing.stop(Writing.ALL) else if (ears.books > 0) model.writeDownloads() }
-                row("Only while charging", "Writing down whole books") { SwitchRow("Only while charging", "Off, it begins at once", Icons.Rounded.BatteryChargingFull, p.writeCharging) { v -> model.prefs { copy(writeCharging = v) }; if (w?.waiting == true && w.trouble == null) model.app.writing.startAll() } }
-                switch("New downloads as well", "They are written down without asking", Icons.Rounded.AutoMode, p.writeNew) { copy(writeNew = it) }
-                switch("Keep the words with the backups", if (p.backupTo.isEmpty()) "Needs a folder, under Backup and log. They are in the app in any case." else "In ${PhoneFolder.nameOf(p.backupTo)}, as one file", Icons.Rounded.FolderZip, p.backupWords) { copy(backupWords = it) }
+                row("Only while charging", "Writing down whole books") { SwitchRow("Only while charging", null, Icons.Rounded.BatteryChargingFull, p.writeCharging) { v -> model.prefs { copy(writeCharging = v) }; if (w?.waiting == true && w.trouble == null) model.app.writing.startAll() } }
+                switch("New downloads too", "They are written down without asking", Icons.Rounded.AutoMode, p.writeNew) { copy(writeNew = it) }
+                switch("Back up the words", "zip folder", Icons.Rounded.FolderZip, p.backupWords, said = if (p.backupTo.isEmpty()) "Turn on automatic backup first" else null) { copy(backupWords = it) }
             },
             group("Who listens") {
                 val getting = ears.getting
@@ -135,30 +136,30 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                         "Speech model: ${e.label}",
                         when {
                             fetching?.trouble != null -> fetching.trouble
-                            fetching != null -> if (fetching.unpacking) "Unpacking" else "Fetching, ${(fetching.part * 100).toInt()}%. Touch to stop."
-                            have && e == p.ear -> "In use. ${e.about}."
-                            have -> "On the phone. Touch to use it."
-                            !model.app.voices.fits(e) -> "Needs a phone with more memory"
-                            else -> "${e.about.trimEnd('.')}. Touch to fetch ${megabytes(e.bytes)}."
+                            fetching != null -> if (fetching.unpacking) "Unpacking" else "${(fetching.part * 100).toInt()}%, tap to stop"
+                            have && e == p.ear -> "In use"
+                            have -> "Ready"
+                            !model.app.voices.fits(e) -> "Needs more memory"
+                            else -> megabytes(e.bytes)
                         }, if (have && e == p.ear) Icons.Rounded.CheckCircle else Icons.Rounded.Hearing,
                     ) { if (fetching != null && fetching.trouble == null) model.app.voices.stop() else if (model.app.voices.fits(e)) model.getEar(e) }
                 }
-                for (e in ears.there.sorted()) action("Delete the model for ${e.label}", "What it wrote down stays", Icons.Rounded.Delete) { model.app.voices.delete(e) }
+                for (e in ears.there.sorted()) action("Delete the model for ${e.label}", null, Icons.Rounded.Delete) { model.app.voices.delete(e) }
             },
         )),
         SettingPage("sound", "Sound", "Rain and noise, volume, equalizer", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
             pick("Equalizer", "Which pitches come out stronger", Icons.Rounded.Equalizer, SoundShape.entries, p.sound, { it.label }) { copy(sound = it) }
-            pick("Louder", "For quiet recordings, in decibels", Icons.AutoMirrored.Rounded.VolumeUp, listOf(0, 1, 2, 3, 4), p.boost, { if (it == 0) "Off" else "+${it * 3}" }) { copy(boost = it) }
+            pick("Volume boost", "For quiet recordings, in decibels", Icons.AutoMirrored.Rounded.VolumeUp, listOf(0, 1, 2, 3, 4), p.boost, { if (it == 0) "Off" else "+${it * 3} dB" }) { copy(boost = it) }
             switch("Even volume", "Quiet and loud recordings come out alike", Icons.Rounded.Balance, p.evenVolume) { copy(evenVolume = it) }
-            pick("Background sound", "Behind the book, made by the app itself", Icons.Rounded.Grain, Noise.entries, p.noise, { it.label }) { copy(noise = it) }
-            if (p.noise != Noise.NONE) row("How loud the background is", "") { PercentRow("How loud the background is", null, Icons.AutoMirrored.Rounded.VolumeUp, p.noiseLevel, 5..100) { v -> model.prefs { copy(noiseLevel = v) } } }
+            pick("Background sound", "Behind the book, for as long as it plays", Icons.Rounded.Grain, Noise.entries, p.noise, { it.label }) { copy(noise = it) }
+            if (p.noise != Noise.NONE) row("Background volume", "") { PercentRow("Background volume", null, Icons.AutoMirrored.Rounded.VolumeUp, p.noiseLevel, 5..100) { v -> model.prefs { copy(noiseLevel = v) } } }
             switch("Skip silence", "Shortens long pauses of the reader", Icons.Rounded.Compress, p.skipSilence) { copy(skipSilence = it) }
         })),
         SettingPage("sleep", "Falling asleep", "Timer, bedtime, shake to go on", Icons.Rounded.Bedtime, 85f, listOf(
             group("When the timer runs out") {
-                switch("Get quieter at the end", null, Icons.AutoMirrored.Rounded.VolumeUp, p.sleepFade) { copy(sleepFade = it) }
-                if (p.sleepFade) pick("Quieter over", "In seconds", Icons.Rounded.HourglassBottom, listOf(10, 20, 60, 120), p.fadeSeconds, { "$it" }) { copy(fadeSeconds = it) }
-                pick("Then go back", "In minutes, as you may have slept already", Icons.Rounded.Replay, listOf(0, 1, 3, 5, 10), p.sleepBack, { if (it == 0) "Off" else "$it" }) { copy(sleepBack = it) }
+                switch("Fade out", null, Icons.AutoMirrored.Rounded.VolumeUp, p.sleepFade) { copy(sleepFade = it) }
+                if (p.sleepFade) pick("Fade over", "In seconds", Icons.Rounded.HourglassBottom, listOf(10, 20, 60, 120), p.fadeSeconds, { "$it s" }) { copy(fadeSeconds = it) }
+                pick("Rewind after sleep", "In minutes, as you may have slept already", Icons.Rounded.Replay, listOf(0, 1, 3, 5, 10), p.sleepBack, { if (it == 0) "Off" else "$it min" }) { copy(sleepBack = it) }
             },
             group("Still awake") {
                 switch("Shake to start again", "When the timer is running", Icons.Rounded.Vibration, p.sleepShake) { copy(sleepShake = it) }
@@ -183,42 +184,42 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
         })),
         SettingPage("sources", "Where to find books", "Places on Discover, servers, catalogs", Icons.Rounded.Explore, 165f, listOf(
             group("Your servers and catalogs") {
-                for (k in shelf.sources) action(k.name, "${k.kind.label}. Touch to remove.", Icons.Rounded.Dns) { model.library.removeSource(k.id); model.tell("Removed ${k.name}", "Undo") { model.library.addSource(k) } }
-                action("Add a server or catalog", "Audiobookshelf, Jellyfin, a web folder, or any catalog that speaks OPDS", Icons.Rounded.Add, act.server)
+                for (k in shelf.sources) action(k.name, "${k.kind.label}, tap to remove", Icons.Rounded.Dns) { model.library.removeSource(k.id); model.tell("Removed ${k.name}", "Undo") { model.library.addSource(k) } }
+                action("Add a server or catalog", null, Icons.Rounded.Add, act.server)
             },
-            group("Podcasts") { switch("Tell me about new episodes", "Looks twice a day", Icons.Rounded.Notifications, p.newEpisodes) { copy(newEpisodes = it) } },
+            group("Podcasts") { switch("New episodes", "Looks twice a day", Icons.Rounded.Notifications, p.newEpisodes) { copy(newEpisodes = it) } },
             group("On Discover") {
-                for (k in Place.entries) row(k.label, k.about) { SwitchRow(k.label, k.about, Icons.Rounded.Explore, k.name !in p.hidden) { v -> if (v || p.hidden.size < Place.entries.size - 1) model.prefs { copy(hidden = if (v) hidden - k.name else hidden + k.name) } else model.tell("One of them has to stay") } }
+                for (k in Place.entries) row(k.label, k.about) { SwitchRow(k.label, null, Icons.Rounded.Explore, k.name !in p.hidden) { v -> if (v || p.hidden.size < Place.entries.size - 1) model.prefs { copy(hidden = if (v) hidden - k.name else hidden + k.name) } else model.tell("One of them has to stay") } }
             },
         )),
         SettingPage("youtube", "YouTube", "What to skip in videos, yt-dlp", Icons.Rounded.OndemandVideo, 200f, listOf(
             group("Skip in videos") {
                 for (k in SkipKind.entries) switch(k.label, k.about, Icons.Rounded.SkipNext, k in p.skips) { copy(skips = if (it) skips + k else skips - k) }
-                action("Marked by the people of SponsorBlock", "sponsor.ajay.app, CC BY-NC-SA 4.0. It learns only the start of a code that many videos share.", Icons.Rounded.Groups) { act.browse("https://sponsor.ajay.app") }
+                action("SponsorBlock", "CC BY-NC-SA 4.0", Icons.Rounded.Groups) { act.browse("https://sponsor.ajay.app") }
             },
-            group("When videos do not play") { action("Update yt-dlp", "The part that fetches audio from YouTube. It checks every week by itself.", Icons.Rounded.Update, model::updateYouTube) },
+            group("When videos do not play") { action("Update yt-dlp", null, Icons.Rounded.Update, model::updateYouTube) },
         )),
         SettingPage("downloads", "Downloads and storage", "Folder, Wi-Fi, streamed audio", Icons.Rounded.Download, 235f, listOf(
             group("Where") {
-                action(if (p.folder.isEmpty()) "Choose a folder" else PhoneFolder.nameOf(p.folder), if (p.folder.isEmpty()) "New downloads are inside the app now, and go when it is removed" else "New downloads go here. Touch to choose another folder.", Icons.Rounded.Folder, act.folder)
-                if (p.folder.isNotEmpty()) action("Keep downloads inside the app", "What is in the folder stays there", Icons.Rounded.FolderOff) { model.downloadTo(null) }
+                action("Download folder", if (p.folder.isEmpty()) "Inside the app" else PhoneFolder.nameOf(p.folder), Icons.Rounded.Folder, act.folder)
+                if (p.folder.isNotEmpty()) action("Download inside the app", null, Icons.Rounded.FolderOff) { model.downloadTo(null) }
             },
             group("When") {
                 switch("On Wi-Fi only", null, Icons.Rounded.Wifi, p.wifiOnly) { copy(wifiOnly = it) }
-                pick("Keep the next parts here", "Fetched while you listen, and cleared once heard", Icons.Rounded.AutoMode, listOf(0, 1, 3, 5, 10), p.ahead, { if (it == 0) "Off" else "$it" }) { copy(ahead = it) }
-                switch("Download what I add", null, Icons.Rounded.DownloadForOffline, p.downloadOnAdd) { copy(downloadOnAdd = it) }
-                switch("Delete finished books", "The download only. The book stays in the library.", Icons.Rounded.AutoDelete, p.deleteFinished) { copy(deleteFinished = it) }
+                pick("Fetch next parts", "Fetched while you listen, and cleared once heard", Icons.Rounded.AutoMode, listOf(0, 1, 3, 5, 10), p.ahead, { if (it == 0) "Off" else "$it" }) { copy(ahead = it) }
+                switch("Download new books", null, Icons.Rounded.DownloadForOffline, p.downloadOnAdd) { copy(downloadOnAdd = it) }
+                switch("Delete finished downloads", "The download only. The book stays in the library.", Icons.Rounded.AutoDelete, p.deleteFinished) { copy(deleteFinished = it) }
             },
             group("Size") {
                 switch("Smaller files", "From LibriVox, 64 instead of 128 kbit/s", Icons.Rounded.SdStorage, p.smallFiles) { copy(smallFiles = it) }
-                pick("Keep of what I stream", "In MB, so it need not load twice. From the next start on.", Icons.Rounded.Cached, listOf(100, 400, 1000, 4000), p.cacheSize, { "$it" }) { copy(cacheSize = it) }
-                action("Clear streamed audio", "Your downloads stay", Icons.Rounded.DeleteSweep, model::forgetStreams)
+                pick("Stream cache", "In MB, so it need not load twice. From the next start on.", Icons.Rounded.Cached, listOf(100, 400, 1000, 4000), p.cacheSize, { if (it < 1000) "$it MB" else "${it / 1000} GB" }) { copy(cacheSize = it) }
+                action("Clear stream cache", null, Icons.Rounded.DeleteSweep, model::forgetStreams)
             },
         )),
         SettingPage("look", "Look", "Theme, colors, shapes", Icons.Rounded.Palette, 270f, listOf(
             group("Colors") {
                 pick("Theme", null, Icons.Rounded.Brightness4, ThemeMode.entries, p.theme, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { copy(theme = it) }
-                switch("Colors from the wallpaper", if (Build.VERSION.SDK_INT < 31) "From Android 12 on" else null, Icons.Rounded.Wallpaper, p.dynamicColor, Build.VERSION.SDK_INT >= 31) { copy(dynamicColor = it) }
+                switch("Colors from the wallpaper", null, Icons.Rounded.Wallpaper, p.dynamicColor, Build.VERSION.SDK_INT >= 31, if (Build.VERSION.SDK_INT < 31) "Needs Android 12" else null) { copy(dynamicColor = it) }
                 row("Accent color", AccentColor.entries.joinToString(" ") { it.label }) { AccentRow(p.accent, p.customHue, !p.dynamicColor || Build.VERSION.SDK_INT < 31, { v -> model.prefs { copy(accent = v, customHue = if (v == AccentColor.CUSTOM && accent != AccentColor.CUSTOM) accentHue else customHue) } }) { v -> model.prefs { copy(customHue = v) } } }
                 pick("Palette", null, Icons.Rounded.ColorLens, PaletteStyle.entries, p.palette, { it.label }) { copy(palette = it) }
                 switch("Pure black", "In the dark theme", Icons.Rounded.InvertColors, p.pureBlack) { copy(pureBlack = it) }
@@ -239,33 +240,34 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
         })),
         SettingPage("data", "Backup and log", "Save, restore, start over", Icons.Rounded.Backup, 335f, listOf(
             group("By hand") {
-                action("Save a backup", "Books, places, bookmarks and settings. Not the audio, nor the keys of servers.", Icons.Rounded.Backup, act.save)
-                action("Restore a backup", "Adds to what is here. It also takes the file with the words of your books.", Icons.Rounded.Restore, act.load)
-                action("Save the log", "What the app did and what went wrong. Titles and addresses are in it, but no passwords.", Icons.AutoMirrored.Rounded.Article, act.log)
-                action("Reset settings", "Books and places stay", Icons.Rounded.RestartAlt, act.reset)
+                action("Save a backup", null, Icons.Rounded.Backup, act.save)
+                action("Restore a backup", null, Icons.Rounded.Restore, act.load)
+                action("Save the log", "Includes titles and addresses", Icons.AutoMirrored.Rounded.Article, act.log)
+                action("Reset settings", null, Icons.Rounded.RestartAlt, act.reset)
             },
-            group("By itself") {
+            group("Automatic") {
                 action(
-                    if (p.backupTo.isEmpty()) "Back up by itself" else "Backups go to ${PhoneFolder.nameOf(p.backupTo)}",
+                    "Automatic backup",
                     when {
-                        p.backupTo.isEmpty() -> "Choose a folder, and a new backup is there every week"
+                        p.backupTo.isEmpty() -> "Off"
                         p.backupTrouble.isNotEmpty() -> p.backupTrouble
-                        p.backedUp == 0L -> "The first one is on its way"
-                        else -> "Last one ${DateUtils.getRelativeTimeSpanString(p.backedUp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}. The newest 5 stay."
+                        p.backedUp == 0L -> PhoneFolder.nameOf(p.backupTo)
+                        else -> "${PhoneFolder.nameOf(p.backupTo)}, ${DateUtils.getRelativeTimeSpanString(p.backedUp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
                     }, Icons.Rounded.EventRepeat, act.backups,
                 )
                 if (p.backupTo.isNotEmpty()) {
                     choose("How often", null, Icons.Rounded.Schedule, listOf(1, 7, 30), p.backupDays, { if (it == 1) "Daily" else if (it == 7) "Weekly" else "Monthly" }, model::backupEvery)
-                    switch("The log as well", "Beside each backup", Icons.AutoMirrored.Rounded.Article, p.backupLog) { copy(backupLog = it) }
-                    action("Stop backing up by itself", "What is in the folder stays there", Icons.Rounded.EventBusy) { model.backupTo(null) }
+                    switch("Back up the log", "Beside each backup", Icons.AutoMirrored.Rounded.Article, p.backupLog) { copy(backupLog = it) }
+                    action("Stop automatic backup", null, Icons.Rounded.EventBusy) { model.backupTo(null) }
                 }
             },
         )),
         SettingPage("about", "About", "Version ${BuildConfig.VERSION_NAME}, licenses", Icons.Rounded.Info, 15f, listOf(group(null) {
-            action("Material Audiobook ${BuildConfig.VERSION_NAME}", "Free software under the GPL 3", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/material-audiobook") }
-            action("Speech models by NVIDIA", "Parakeet, CC BY 4.0, run by sherpa-onnx, Apache 2.0", Icons.Rounded.Hearing) { act.browse("https://github.com/k2-fsa/sherpa-onnx") }
-            action("Read by LibriVox", "Books in the public domain, read by volunteers", Icons.Rounded.RecordVoiceOver) { act.browse("https://librivox.org") }
-            action("Kept by the Internet Archive", "Keeps the recordings of LibriVox, Project Gutenberg and old radio", Icons.Rounded.AccountBalance) { act.browse("https://archive.org") }
+            action("Material Audiobook ${BuildConfig.VERSION_NAME}", "GPL 3", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/material-audiobook") }
+            action("Background sounds", "Who recorded them", Icons.Rounded.Grain) { act.browse("https://github.com/L0GIC0L/material-audiobook/blob/main/docs/SOUNDS.md") }
+            action("Speech models by NVIDIA", "Parakeet, CC BY 4.0; sherpa-onnx, Apache 2.0", Icons.Rounded.Hearing) { act.browse("https://github.com/k2-fsa/sherpa-onnx") }
+            action("librivox.org", null, Icons.Rounded.RecordVoiceOver) { act.browse("https://librivox.org") }
+            action("archive.org", null, Icons.Rounded.AccountBalance) { act.browse("https://archive.org") }
         })),
     )
 }

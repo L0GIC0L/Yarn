@@ -90,7 +90,7 @@ internal fun RowFrame(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp).alpha(if (enabled) 1f else 0.45f),
+        modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp).alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowBadge(icon, active)
@@ -155,7 +155,7 @@ internal fun PercentRow(title: String, subtitle: String?, icon: ImageVector, val
 @Composable
 internal fun AccentRow(selected: AccentColor, hue: Float, enabled: Boolean, onPick: (AccentColor) -> Unit, onHue: (Float) -> Unit) {
     Column {
-        RowFrame("Accent color", if (enabled) selected.label else "Turn off Dynamic color to choose one", Icons.Default.Palette, enabled = enabled)
+        RowFrame("Accent color", if (enabled) selected.label else "Wallpaper colors are on", Icons.Default.Palette, enabled = enabled)
         FlowRow(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp).alpha(if (enabled) 1f else 0.38f).selectableGroup(),
             horizontalArrangement = Arrangement.SpaceBetween,

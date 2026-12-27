@@ -1,6 +1,6 @@
 package com.l0gic0l.materialaudiobook.ui.player
 
-import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.MusicNote
 import com.l0gic0l.materialaudiobook.data.Noise
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -107,6 +107,7 @@ import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
 import com.l0gic0l.materialaudiobook.ui.expressive.MorphShape
 import com.l0gic0l.materialaudiobook.ui.expressive.RollingText
 import com.l0gic0l.materialaudiobook.ui.expressive.rememberMorphingShape
+import com.l0gic0l.materialaudiobook.ui.expressive.Fitting
 import com.l0gic0l.materialaudiobook.ui.motion.decorativeMotion
 import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.motion.rememberSeconds
@@ -235,7 +236,6 @@ internal fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, on
             if (left != null) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Text("Go back", modifier = Modifier.padding(start = 8.dp), maxLines = 1) }
             } else Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            IconToggleButton(prefs.noise != Noise.NONE, { panel = Panel.SOUNDS }) { Icon(Icons.Rounded.Grain, "Background sound: ${prefs.noise.label}") }
             IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
             IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
         }
@@ -290,7 +290,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
         // Said in place of something else: a new line would push the cover up. A skip of some seconds is not worth a word.
         val asks = playing && now.loading && book.tracks.getOrNull(spot.track)?.let { it.page && it.file == null } == true
         val asking by produceState(false, asks) { value = false; if (asks) { delay(2_500); value = true } }
-        Text(if (asking) "Asking YouTube. This can take a minute." else listOf(book.title, book.author).filter { it.isNotEmpty() }.joinToString(" \u00B7 "), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Text(if (asking) "Asking YouTube" else listOf(book.title, book.author).filter { it.isNotEmpty() }.joinToString(" \u00B7 "), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.widthIn(max = 520.dp).padding(top = 10.dp)) {
             val value = if (length > 0) (inside.toFloat() / length).coerceIn(0f, 1f) else 0f
             WavySeekBar(value, playing && !now.loading, "${clock(inside)} of ${clock(length)}", { f -> ready { if (whole) model.player.jump(book.spotAt((f * length).toLong())) else if (chapter != null) model.player.jump(Spot(chapter.track, chapter.at + (f * length).toLong())) } }, onDrag = { dragged = it })
@@ -323,7 +323,9 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             Tool(Icons.Rounded.Speed, times(speed), "Speed", speed != 1f, 0) { ready { onPanel(Panel.SPEED) } }
             Tool(Icons.Rounded.Bedtime, sleep?.let { s -> s.left?.let { clock(it + 999) } ?: "Chapter" } ?: "Sleep", "Sleep timer", sleep != null, 1) { ready { onPanel(Panel.SLEEP) } }
             Tool(if (marks > 0) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd, if (marks > 0) "$marks" else "Mark", "Bookmarks", marks > 0, 2) { ready { onPanel(Panel.MARKS) } }
-            Tool(Icons.AutoMirrored.Rounded.List, "Chapters", "Chapters", false, 3) { ready { onPanel(Panel.CHAPTERS) } }
+            val beside = prefs.noise != Noise.NONE || prefs.musicOn && prefs.music.isNotEmpty()
+            Tool(Icons.Rounded.MusicNote, "Sounds", "Noise and music", beside, 3) { tick(); onPanel(Panel.SOUNDS) }
+            Tool(Icons.AutoMirrored.Rounded.List, "Chapters", "Chapters", false, 4) { ready { onPanel(Panel.CHAPTERS) } }
         }
     }
 }
@@ -342,10 +344,10 @@ private fun androidx.compose.foundation.layout.RowScope.Key(weight: Float, heigh
 private fun androidx.compose.foundation.layout.RowScope.Tool(icon: ImageVector, words: String, says: String, on: Boolean, index: Int, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
-    Surface(onClick, Modifier.weight(1f).pressScale(press).semantics { contentDescription = "$says: $words" }, shape = com.l0gic0l.materialaudiobook.ui.expressive.sideShape(index, 4), color = if (on) scheme.tertiaryContainer else scheme.surfaceContainerHigh, contentColor = if (on) scheme.onTertiaryContainer else scheme.onSurface, interactionSource = press) {
+    Surface(onClick, Modifier.weight(1f).pressScale(press).semantics { contentDescription = "$says: $words" }, shape = com.l0gic0l.materialaudiobook.ui.expressive.sideShape(index, 5), color = if (on) scheme.tertiaryContainer else scheme.surfaceContainerHigh, contentColor = if (on) scheme.onTertiaryContainer else scheme.onSurface, interactionSource = press) {
         Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null)
-            Text(words, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+            Box(Modifier.padding(start = 2.dp, end = 2.dp, top = 4.dp)) { Fitting(words, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

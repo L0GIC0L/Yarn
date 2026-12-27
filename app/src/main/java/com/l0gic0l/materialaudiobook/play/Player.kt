@@ -105,14 +105,14 @@ class Player(private val context: Context, private val library: Library, client:
 
     private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(library.now.prefs.cacheSize.toLong() shl 20), StandaloneDatabaseProvider(context)) }
 
-    /** How often to try again. An answer in words stays the same, and asking YouTube takes long enough once. */
+    /** How often to try again. An answer in words stays the same, what is gone stays gone, and asking YouTube takes long enough once. */
     private val patience = object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val page = info.loadEventInfo.dataSpec.uri.toString().takeIf(YouTube::knows)
             val refused = refusal(info.exception)
             Journal.note("Player", "Loading failed ${info.errorCount} times: ${info.exception}")
             if (page != null) youtube.forget(page)
-            return if (causes(info.exception).any { it is Trouble } || page != null && (refused == null || info.errorCount > 1)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            return if (causes(info.exception).any { it is Trouble } || page == null && (refused == 404 || refused == 410) || page != null && (refused == null || info.errorCount > 1)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
 
@@ -121,18 +121,16 @@ class Player(private val context: Context, private val library: Library, client:
 
     private val leveler = Leveler()
     /** What is heard softly behind the book. */
-    val ambience = Ambience(scope)
+    val ambience = Ambience(context, scope)
+    /** The music beside the book. */
+    val band = Band(context, scope) { media() }
+    private fun media() = DefaultMediaSourceFactory(sources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)).setLoadErrorHandlingPolicy(patience)
 
     val exo: ExoPlayer = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
             DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(leveler)).build()
     })
-        .setMediaSourceFactory(
-            DefaultMediaSourceFactory(
-                sources,
-                DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
-            ).setLoadErrorHandlingPolicy(patience),
-        )
+        .setMediaSourceFactory(media())
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 5 * 60_000, 1_500, 3_000).build())
         .setAudioAttributes(SPEECH, true)
         .setHandleAudioBecomingNoisy(true)
@@ -150,10 +148,12 @@ class Player(private val context: Context, private val library: Library, client:
 
     init {
         exo.addListener(object : Media3Player.Listener {
-            override fun onVolumeChanged(volume: Float) = ambience.with(volume)
+            override fun onVolumeChanged(volume: Float) { ambience.with(volume); band.with(volume) }
 
             override fun onEvents(player: Media3Player, events: Media3Player.Events) {
-                ambience.playing(exo.playWhenReady && exo.playbackSuppressionReason == Media3Player.PLAYBACK_SUPPRESSION_REASON_NONE && (exo.playbackState == Media3Player.STATE_READY || exo.playbackState == Media3Player.STATE_BUFFERING))
+                val sounds = exo.playWhenReady && exo.playbackSuppressionReason == Media3Player.PLAYBACK_SUPPRESSION_REASON_NONE && (exo.playbackState == Media3Player.STATE_READY || exo.playbackState == Media3Player.STATE_BUFFERING)
+                ambience.playing(sounds)
+                band.playing(sounds)
                 state.update { it.copy(track = exo.currentMediaItemIndex, playing = exo.playWhenReady && exo.playbackState != Media3Player.STATE_ENDED && exo.playerError == null, loading = exo.playbackState == Media3Player.STATE_BUFFERING, speed = exo.playbackParameters.speed, trouble = if (exo.playbackState == Media3Player.STATE_IDLE) it.trouble else null) }
             }
 
@@ -207,6 +207,7 @@ class Player(private val context: Context, private val library: Library, client:
                 exo.skipSilenceEnabled = it.skipSilence
                 leveler.on = it.evenVolume
                 ambience.choose(it.noise, it.noiseLevel)
+                band.choose(if (it.musicOn) Tunes(it.music, it.shuffle && it.music.isNotEmpty()) else Tunes(), it.musicLevel)
                 exo.setAudioAttributes(SPEECH, !it.playOver)
                 exo.setHandleAudioBecomingNoisy(it.unplugPause)
                 boost()

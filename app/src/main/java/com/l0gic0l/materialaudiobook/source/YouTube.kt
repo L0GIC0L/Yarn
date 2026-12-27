@@ -120,6 +120,12 @@ class YouTube(private val context: Context) {
         return hitsOf(answer(flat(url.toString()).addOption("--playlist-items", "1-40")).also(::note))
     }
 
+    /** Music that fits [words]. */
+    suspend fun music(words: String): List<Hit> {
+        prepare()
+        return hitsOf(answer(flat("https://www.youtube.com/results".toHttpUrl().newBuilder().addQueryParameter("search_query", words).addQueryParameter("sp", "EgIQAQ==").build().toString()).addOption("--playlist-items", "1-20")))
+    }
+
     private fun flat(url: String) = ask(url).addOption("-J").addOption("--flat-playlist")
 
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {

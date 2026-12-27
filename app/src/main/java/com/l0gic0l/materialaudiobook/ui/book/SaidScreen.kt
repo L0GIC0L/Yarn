@@ -139,12 +139,12 @@ private fun Written(model: AppModel, book: Book, part: Float) {
                 g != null && g.trouble == null -> Text(if (g.unpacking) "Unpacking the speech model" else "Fetching the speech model, ${(g.part * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                 on -> Button({ model.app.writing.stop(book.id) }, Modifier.height(48.dp)) { Text("Stop") }
                 have.isEmpty() && book.tracks.none { it.page } -> {
-                    (g?.trouble ?: "This needs a speech model, once.").let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    (g?.trouble ?: "Needs a speech model").let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     val ear = shelfEar(model)
                     Button({ model.getEar(ear) }, Modifier.height(48.dp)) { Text("Fetch ${ear.label}, ${megabytes(ear.bytes)}") }
                 }
                 else -> {
-                    Text(job?.trouble ?: "Playing with Read along writes as it goes. The rest can be done at once, best while the phone charges.", style = MaterialTheme.typography.bodyMedium)
+                    job?.trouble?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     Button({ model.app.writing.start(book.id) }, Modifier.height(48.dp)) { Text("Write down the rest") }
                 }
             }

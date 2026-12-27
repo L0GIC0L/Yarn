@@ -262,7 +262,7 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             }
         }
         if (book.origin == Origin.YOUTUBE && book.tracks.size == 1 && book.tracks[0].page) Others(model, book)
-        if (book.origin == Origin.YOUTUBE && !book.onDevice) Text("Download only what you may: your own videos, or those under a free license.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+        if (book.origin == Origin.YOUTUBE && !book.onDevice) Text("Download only what you have the right to.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
         val torrent = Torrents.of(book)
         if (torrent != null) TorrentButtons(torrent) { model.tell(it) }
         if (fetching != null) Surface(Modifier.fillMaxWidth(), shape = corner(24.dp), color = if (fetching.trouble != null) scheme.errorContainer else scheme.surfaceContainerHigh) {

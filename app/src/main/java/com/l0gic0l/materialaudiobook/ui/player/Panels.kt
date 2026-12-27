@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Roofing
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,7 +102,7 @@ internal fun PanelPage(panel: Panel, model: AppModel, book: Book, spot: Spot, no
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { heading() })
+internal fun Heading(text: String) = Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { heading() })
 
 @Composable
 internal fun Chapters(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) {
@@ -129,61 +130,14 @@ private fun Speed(model: AppModel, now: Now) {
         Slider(now.speed, { set((it * 20).roundToInt() / 20f) }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { contentDescription = "Speed" }, valueRange = 0.5f..3f)
         val steps = listOf(0.8f, 1f, 1.2f, 1.5f, 1.75f, 2f)
         ConnectedChoice(steps.map(::times), steps.indexOf(now.speed), Modifier.padding(horizontal = 20.dp), perRow = 6) { set(steps[it]) }
-        Text("This book keeps its own speed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
-        Surface(Modifier.padding(horizontal = 16.dp), shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column {
-                SwitchRow("Skip silence", "Shorten long pauses", Icons.Rounded.ContentCut, prefs.skipSilence) { v -> model.prefs { copy(skipSilence = v) } }
-                ChoiceRow("Sound", "Which pitches come out stronger", Icons.Rounded.GraphicEq, SoundShape.entries.map { it.label }, prefs.sound.ordinal) { v -> model.prefs { copy(sound = SoundShape.entries[v]) } }
-                ChoiceRow("Voice boost", "Louder, for quiet recordings", Icons.Rounded.RecordVoiceOver, listOf("Off", "+3 dB", "+6 dB", "+9 dB"), prefs.boost) { v -> model.prefs { copy(boost = v) } }
+                SwitchRow("Skip silence", null, Icons.Rounded.ContentCut, prefs.skipSilence) { v -> model.prefs { copy(skipSilence = v) } }
+                ChoiceRow("Sound", null, Icons.Rounded.GraphicEq, SoundShape.entries.map { it.label }, prefs.sound.ordinal) { v -> model.prefs { copy(sound = SoundShape.entries[v]) } }
+                ChoiceRow("Voice boost", null, Icons.Rounded.RecordVoiceOver, listOf("Off", "+3 dB", "+6 dB", "+9 dB"), prefs.boost) { v -> model.prefs { copy(boost = v) } }
             }
         }
     }
-}
-
-/** What is heard behind the book. While nothing plays, a touch lets it be heard for a moment. */
-@Composable
-private fun Sounds(model: AppModel) {
-    val prefs = model.shelf.collectAsStateWithLifecycle().value.prefs
-    val scheme = MaterialTheme.colorScheme
-    val tick = rememberTick()
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-        Heading("Background sound")
-        val rows = Noise.entries.chunked(3)
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            rows.forEachIndexed { y, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    row.forEachIndexed { x, n ->
-                        val on = n == prefs.noise
-                        Surface({ tick(); model.prefs { copy(noise = n) }; model.player.ambience.choose(n, prefs.noiseLevel); model.player.ambience.trial() }, Modifier.weight(1f).semantics { selected = on }, shape = if (on) corner(28.dp) else blockShape(y, rows.size, x, row.size), color = if (on) scheme.primary else scheme.surfaceContainerHighest, contentColor = if (on) scheme.onPrimary else scheme.onSurface) {
-                            Column(Modifier.padding(horizontal = 4.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(n.icon, null)
-                                Text(n.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Text("How loud", Modifier.padding(start = 24.dp, top = 20.dp), style = MaterialTheme.typography.titleMedium)
-        // Kept while the finger moves, and written down once it lets go.
-        var level by remember(prefs.noiseLevel) { mutableFloatStateOf(prefs.noiseLevel.toFloat()) }
-        Slider(level, { level = it; model.player.ambience.choose(prefs.noise, it.roundToInt()) }, Modifier.padding(horizontal = 24.dp).semantics { contentDescription = "How loud the background is" }, enabled = prefs.noise != Noise.NONE, onValueChangeFinished = { model.prefs { copy(noiseLevel = level.roundToInt()) }; model.player.ambience.trial() }, valueRange = 2f..100f)
-        Text("It plays along with the book, and gets quieter with it when the sleep timer runs out.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-    }
-}
-
-private val Noise.icon: ImageVector get() = when (this) {
-    Noise.NONE -> Icons.AutoMirrored.Rounded.VolumeOff
-    Noise.RAIN -> Icons.Rounded.WaterDrop
-    Noise.STORM -> Icons.Rounded.Thunderstorm
-    Noise.WAVES -> Icons.Rounded.Waves
-    Noise.STREAM -> Icons.Rounded.Water
-    Noise.WIND -> Icons.Rounded.Air
-    Noise.FIRE -> Icons.Rounded.LocalFireDepartment
-    Noise.NIGHT -> Icons.Rounded.Nightlight
-    Noise.WHITE -> Icons.Rounded.Grain
-    Noise.PINK -> Icons.Rounded.BlurOn
-    Noise.BROWN -> Icons.Rounded.BlurCircular
 }
 
 @Composable
@@ -194,7 +148,7 @@ private fun SleepTimer(model: AppModel, onClose: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val s = sleep
         RollingText(if (s == null) "${prefs.sleepMinutes} min" else s.left?.let { clock(it + 999) } ?: "End of chapter", style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.primary)
-        Text(if (s == null) "until the book stops" else if (prefs.sleepShake && s.left != null) "Shake the phone to start again" else "Good night", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (s == null) "until the book stops" else if (prefs.sleepShake && s.left != null) "Shake to restart" else "Good night", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(prefs.sleepMinutes.toFloat(), { v -> val m = (v / 5).roundToInt() * 5; if (m != model.library.now.prefs.sleepMinutes) { tick(); model.prefs { copy(sleepMinutes = m) } } }, Modifier.semantics { contentDescription = "Minutes" }, valueRange = 5f..120f)
         val steps = listOf(10, 15, 30, 45, 60)
         ConnectedChoice(steps.map { "$it" }, steps.indexOf(prefs.sleepMinutes), perRow = 5) { i -> model.prefs { copy(sleepMinutes = steps[i]) } }

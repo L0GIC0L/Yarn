@@ -80,22 +80,18 @@ internal fun AddPage(model: AppModel, link: String, onClose: () -> Unit, onBook:
         if (connecting) ServerForm(model, { server = false }, onClose)
         else Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text("Add a book", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-            AddressField(address, { address = it; model.locked = null }, "Web address", Modifier.padding(top = 16.dp), enabled = model.busy == null) { if (address.isNotBlank()) model.addLink(address, onAdded = onBook) }
-            Text(
-                "An audio file or a folder on your own server, a page about a book, a podcast feed, a playlist, an Internet Archive item, or a YouTube video you may download. Where there is no audio, the book gets its title, author and cover, and you add the files.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 14.dp),
-            )
+            AddressField(address, { address = it; model.locked = null }, "Link", Modifier.padding(top = 16.dp, bottom = 14.dp), enabled = model.busy == null) { if (address.isNotBlank()) model.addLink(address, onAdded = onBook) }
             val locked = model.locked != null
             if (locked) Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("This server wants a name and a password. $SAFE", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                Text("This server wants a sign-in. $SAFE", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
                 OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), enabled = model.busy == null, singleLine = true, label = { Text("Name") }, shape = corner(20.dp))
                 Secret(password, { password = it }, "Password", model.busy == null)
             }
-            WorkButton(model, if (locked) "Sign in and add" else "Add this address", address.isNotBlank() && (!locked || user.isNotBlank())) { if (locked) model.addLink(address, user.trim(), password, onBook) else model.addLink(address, onAdded = onBook) }
+            WorkButton(model, if (locked) "Sign in and add" else "Add", address.isNotBlank() && (!locked || user.isNotBlank())) { if (locked) model.addLink(address, user.trim(), password, onBook) else model.addLink(address, onAdded = onBook) }
             Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Way("Files on this phone", "MP3, M4B and others, as one book", Icons.Rounded.AudioFile, Badge.CLOVER, 0) { files.launch(arrayOf("audio/*", "application/ogg", "video/mp4")) }
-                Way("A folder", "Every folder with audio in it becomes a book", Icons.Rounded.FolderOpen, Badge.PUFFY, 1) { folder.launch(null) }
-                Way("A server", "Audiobookshelf, Jellyfin, WebDAV, a web folder or an OPDS catalog", Icons.Rounded.Dns, Badge.GEM, 2) { server = true }
+                Way("Files", Icons.Rounded.AudioFile, Badge.CLOVER, 0) { files.launch(arrayOf("audio/*", "application/ogg", "video/mp4")) }
+                Way("Folder", Icons.Rounded.FolderOpen, Badge.PUFFY, 1) { folder.launch(null) }
+                Way("Server", Icons.Rounded.Dns, Badge.GEM, 2) { server = true }
             }
         }
     }
@@ -130,15 +126,12 @@ internal fun WorkButton(model: AppModel, words: String, enabled: Boolean, onClic
 }
 
 @Composable
-private fun Way(title: String, about: String, icon: ImageVector, badge: Badge, index: Int, onClick: () -> Unit) {
+private fun Way(title: String, icon: ImageVector, badge: Badge, index: Int, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(onClick, Modifier.fillMaxWidth(), shape = stackShape(index, 3), color = scheme.surfaceContainerHighest) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             ShapeBadge(icon, badge, scheme.primaryContainer, scheme.onPrimaryContainer)
-            Column(Modifier.padding(start = 14.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(about, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            }
+            Text(title, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -163,10 +156,10 @@ private fun ServerForm(model: AppModel, onBack: () -> Unit, onDone: () -> Unit) 
         if (keyed || kind == SourceKind.JELLYFIN || user.isNotBlank()) Secret(key, { key = it }, if (keyed) "Password, or an API key without a name" else "Password", model.busy == null)
         Text(
             when (kind) {
-                SourceKind.SHELF -> "Your books, and your place in them on every device. The password is used once to sign in and is not kept. "
-                SourceKind.JELLYFIN -> "Needs Jellyfin 10.10 or later, and a library of the type Books. The password is used once to sign in and is not kept. "
-                SourceKind.FOLDER -> "WebDAV, such as Nextcloud, or any web server that lists its files. "
-                SourceKind.OPDS -> "Catalogs of libraries and publishers. Only audiobooks are shown. "
+                SourceKind.SHELF -> ""
+                SourceKind.JELLYFIN -> "Needs Jellyfin 10.10 or later. "
+                SourceKind.FOLDER -> "WebDAV, or any web server that lists its files. "
+                SourceKind.OPDS -> ""
             } + SAFE,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -176,7 +169,7 @@ private fun ServerForm(model: AppModel, onBack: () -> Unit, onDone: () -> Unit) 
     }
 }
 
-private const val SAFE = "What you enter is stored encrypted on this phone and goes to that server only."
+private const val SAFE = "Stored encrypted, sent to that server only."
 
 @Composable
 private fun Secret(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean) =

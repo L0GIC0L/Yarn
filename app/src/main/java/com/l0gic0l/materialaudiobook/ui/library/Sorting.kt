@@ -82,7 +82,6 @@ internal fun SeriesPage(model: AppModel, books: List<Book>, onDone: () -> Unit) 
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") }, placeholder = { Text("The Lord of the Rings") }, shape = corner(20.dp))
                     val known = shelf.seriesNames.filter { !it.equals(key, ignoreCase = true) }
                     if (known.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (s in known.take(12)) FilterChip(false, { name = s }, { Text(s) }, shape = corner(10.dp)) }
-                    if (order.size > 1) Text("Drag the handles to change the order.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                 }
             }
             item(STACK) {
