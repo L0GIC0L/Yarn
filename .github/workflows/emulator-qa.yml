@@ -4,6 +4,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push makes the runs before it pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   qa:
     name: ${{ matrix.device }}, API ${{ matrix.api }}
@@ -58,6 +63,9 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         if: always()
+        # The storage of the account can be full, which says nothing about the app.
+        continue-on-error: true
         with:
+          retention-days: 5
           name: qa-${{ matrix.device }}-${{ matrix.api }}
           path: qa-output
