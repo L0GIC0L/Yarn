@@ -251,7 +251,7 @@ folder() {
   scroll_to "Audiobooks"
   tap "Audiobooks"
   dump
-  if find_node "Use this folder" --contains >/dev/null; then tap "Use this folder" --contains; tap "Allow" --contains; else tap "Select" --contains; fi
+  if find_node "Use this folder" --contains >/dev/null; then tap "Use this folder" --contains; tap "Allow" --contains --bottom; else tap "Select" --contains; fi
   expect "Audiobooks"
   scroll_to "On Wi-Fi only"
   tap "On Wi-Fi only"
