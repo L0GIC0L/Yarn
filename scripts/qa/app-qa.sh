@@ -19,6 +19,28 @@ share() { adb shell am start -a android.intent.action.SEND -t text/plain -n "$PK
 scroll_up() { for _ in 1 2 3; do adb shell input swipe $((W / 2)) $((H * 4 / 10)) $((W / 2)) $((H * 8 / 10)) 300; done; sleep 1.5; }
 # For what a small screen shows only further down; the page is at its top again afterwards.
 below() { scroll_to "$@"; expect "$@"; scroll_up; }
+# Presses the big button on the page of a book: "Listen", or "Continue" once it was begun. On a small screen it lies further
+# down, under the small player, where only the tab "Listen" is in sight. That one is not meant.
+listen() {
+  local at word
+  for _ in $(seq 1 8); do
+    alive
+    dump
+    for word in Continue Listen; do
+      at=$(find_node "$word" --top) || continue
+      [ "${at#* }" -lt $((H * 74 / 100)) ] || continue
+      adb shell input tap $at
+      log "tap '$word' at $at"
+      sleep 1.5
+      return 0
+    done
+    adb shell input swipe $((W / 2)) $((H * 6 / 10)) $((W / 2)) $((H * 4 / 10)) 400
+    sleep 1.5
+  done
+  picture "fail-$FAILS"
+  fail "no button to listen with"
+  return 1
+}
 pause() { adb shell input keyevent 127; sleep 3; }
 # Whether there is sound, by what the app tells Android.
 plays() {
@@ -36,7 +58,7 @@ server() {
   local kind=$1 port=$2 name=$3 at
   tap "Library"
   tap "Add a book"
-  tap "A server"
+  tap "Server"
   tap "$kind"
   type_in "Address, such as" "10.0.2.2:$port"
   type_in "Name" "sir"
@@ -53,7 +75,7 @@ server() {
   tap "Emma" --contains
   # The page of the book is there before what is in it. "Listen" is a tab as well.
   below "Download"
-  tap "Listen" --top
+  listen
   plays "Emma from $kind"
   sleep 20
   shot "$name-player"
@@ -77,7 +99,7 @@ video() {
     if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube gives out no video to this machine ($1)"; youtube_log; return 1; fi
     sleep 2
   done
-  tap "Listen" --top
+  listen
   for _ in $(seq 1 90); do
     dump
     if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null || find_node "does not give out this video" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; tap "Close the player"; return 1; fi
@@ -150,7 +172,7 @@ shot search
 tap "The Time Machine" --contains
 below "Copy torrent link"
 shot book
-tap "Listen" --top
+listen
 plays "a book of LibriVox"
 sleep 5
 shot player
@@ -182,7 +204,7 @@ found() {
   tap "$3" --contains
   below "Download"
   shot "$4-book"
-  tap "Listen" --top
+  listen
   plays "a book of $1"
   sleep 5
   pause
@@ -219,7 +241,7 @@ folder() {
   sleep 5
   if adb shell find /sdcard/Audiobooks -type f -size +10k | grep -q "Emma"; then log "ok: the download is in the chosen folder"; else fail "nothing is in the chosen folder"; fi
   adb shell find /sdcard/Audiobooks -type f | sed 's/^/     /'
-  tap "Listen" --top
+  listen
   plays "the copy in the folder"
   sleep 3
   pause
