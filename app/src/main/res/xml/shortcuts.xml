@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_resume"
+        android:shortcutId="resume"
+        android:shortcutLongLabel="@string/shortcut_resume_long"
+        android:shortcutShortLabel="@string/shortcut_resume">
+        <intent
+            android:action="com.l0gic0l.materialaudiobook.RESUME"
+            android:targetClass="com.l0gic0l.materialaudiobook.MainActivity"
+            android:targetPackage="io.github.l0gic0l.materialaudiobook" />
+    </shortcut>
+</shortcuts>

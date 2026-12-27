@@ -1,0 +1,76 @@
+name: Build APK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push makes the runs before it pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # What was fetched is kept on branches too: Maven Central turns the shared machines of GitHub away now and then.
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+
+      # The screen tests run on Android's own classes, which Robolectric fetches while they run, past Gradle.
+      - uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
+      # A real Audiobookshelf and a real Jellyfin, for the tests to sign in to.
+      - name: Start the servers
+        run: |
+          command -v ffmpeg || { sudo apt-get update -q && sudo apt-get install -yq ffmpeg; }
+          python3 scripts/qa/servers.py start "$RUNNER_TEMP/servers"
+
+      # To the end, even if a test fails: the rest has its own to say.
+      - name: Unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug -Proborazzi.test.record=true --continue
+        env:
+          LIVE_SERVERS: 1
+          # Robolectric does not ask twice for Android's classes, so it takes them from Google's copy of Maven Central.
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+
+      - name: Build the APKs
+        run: |
+          ./gradlew assembleRelease -PdebugSigned
+          mkdir apk
+          for abi in arm64-v8a armeabi-v7a x86_64; do cp "app/build/outputs/apk/release/app-$abi-release.apk" "apk/material-audiobook-$abi.apk"; done
+
+      - uses: actions/upload-artifact@v6
+        # The storage of the account can be full, which says nothing about the app.
+        continue-on-error: true
+        with:
+          retention-days: 5
+          name: material-audiobook-apk
+          path: apk
+
+      # What the screen tests saw, and why a test failed.
+      - uses: actions/upload-artifact@v6
+        if: always()
+        # The storage of the account can be full, which says nothing about the app.
+        continue-on-error: true
+        with:
+          retention-days: 5
+          name: test-pictures-and-reports
+          path: |
+            app/src/test/screenshots
+            app/build/reports
