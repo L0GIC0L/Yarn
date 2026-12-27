@@ -32,7 +32,11 @@ enum class Tongue(val label: String, internal val words: String) {
     ITALIAN("Italian", "ita OR Italian"), DUTCH("Dutch", "dut OR nld OR Dutch"), PORTUGUESE("Portuguese", "por OR Portuguese"), RUSSIAN("Russian", "rus OR Russian"), CHINESE("Chinese", "chi OR zho OR Chinese"),
 }
 
-data class Wish(val words: String = "", val genre: Genre? = null, val tongue: Tongue = Tongue.ENGLISH, val order: Order = Order.POPULAR)
+/** Where to look for books. */
+enum class Place(val label: String) { LIBRIVOX("LibriVox"), YOUTUBE("YouTube") }
+
+/** What to look for. With [free], YouTube shows only what is under a Creative Commons license. */
+data class Wish(val words: String = "", val genre: Genre? = null, val tongue: Tongue = Tongue.ENGLISH, val order: Order = Order.POPULAR, val place: Place = Place.LIBRIVOX, val free: Boolean = false)
 
 /** The recordings of LibriVox, all in the public domain, which the Internet Archive keeps. */
 class Archive(private val http: Http, private val root: String = "https://archive.org") {

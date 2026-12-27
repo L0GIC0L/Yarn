@@ -18,6 +18,7 @@ import com.l0gic0l.materialaudiobook.data.UiPrefs
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Leaf
 import com.l0gic0l.materialaudiobook.source.Links
+import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.source.Locked
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.Wish
@@ -63,14 +64,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     // Search
 
     var finds by mutableStateOf(Finds())
-        private set
+        internal set
     private var searching: Job? = null
 
     /** Looks for [wish]; with [typing] it waits until the person has stopped. */
     fun search(wish: Wish, typing: Boolean = false) {
         searching?.cancel()
         finds = Finds(wish, loading = true)
-        searching = scope.launch { if (typing) delay(450); more(wish, 1) }
+        searching = scope.launch { if (typing) delay(if (wish.place == Place.YOUTUBE) 900 else 450); more(wish, 1) }
     }
 
     fun searchOn() {
@@ -81,7 +82,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun more(wish: Wish, page: Int) {
         finds = try {
-            val new = app.archive.search(wish, page)
+            val new = if (wish.place == Place.YOUTUBE) app.youtube.search(wish, page) else app.archive.search(wish, page)
             finds.copy(hits = (finds.hits + new).distinctBy { it.id }, page = page, loading = false, end = new.isEmpty(), trouble = null)
         } catch (e: Exception) {
             finds.copy(loading = false, trouble = trouble(e))
@@ -104,7 +105,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         previews[id] = p.copy(trouble = null)
         scope.launch {
             previews[id] = try {
-                val book = if (p.source != null) app.servers.book(p.source, p.hit) else app.archive.book(p.hit.id, library.now.prefs.smallFiles)
+                val book = if (p.source != null) app.servers.book(p.source, p.hit) else if (p.hit.origin == Origin.YOUTUBE) app.youtube.book(p.hit.link) else app.archive.book(p.hit.id, library.now.prefs.smallFiles)
                 p.copy(book = book.copy(id = id), trouble = null)
             } catch (e: Exception) {
                 p.copy(trouble = trouble(e))

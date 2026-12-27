@@ -23,7 +23,7 @@ Android 8.0 or later. Each build under Actions has the APKs; most phones take `a
 | Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
 | OPDS catalogs | Shows the audiobooks in them. |
 | Files and folders of the phone | MP3, M4B and others. Every folder becomes a book. |
-| YouTube, through yt-dlp | Downloads the audio of a video or playlist. Only for what you may download. |
+| YouTube, through yt-dlp | Search for long readings, with a Creative Commons filter, or paste a link. Plays right away. Download only what you may. |
 
 A page without audio still gives the title, author, description and cover. Then you choose the files that belong to it.
 

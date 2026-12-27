@@ -4,7 +4,8 @@ mkdir -p "$OUT"
 FAILS=0
 
 log() { echo "[qa] $*" | tee -a "$OUT/steps.txt"; }
-fail() { log "FAIL: $*"; FAILS=$((FAILS + 1)); }
+# What was on the screen goes to the log too, as the pictures of a run are not always kept.
+fail() { log "FAIL: $*"; FAILS=$((FAILS + 1)); [ -f "$OUT/ui.xml" ] && python3 "$HERE/ui.py" summary "$OUT/ui.xml" | sed 's/^/     /'; }
 # Nothing after this could succeed, and every step would wait its full time for it.
 alive() { adb get-state >/dev/null 2>&1 || { log "FAIL: the emulator is gone"; exit 1; }; }
 # A failed dump (common while something moves) still exits 0 and leaves the last file behind, so both

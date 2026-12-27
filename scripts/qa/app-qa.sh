@@ -59,6 +59,49 @@ server() {
   back
 }
 
+# Searches YouTube, then plays and downloads a film under Creative Commons, whose link is pasted. YouTube turns some
+# machines away, those of GitHub among them. That is said as it is, and is no failure of the app.
+youtube() {
+  local answer=""
+  tap "Discover"
+  tap "YouTube"
+  for _ in $(seq 1 60); do
+    dump
+    if find_node "LibriVox Audiobooks" --contains >/dev/null; then answer=yes; break; fi
+    find_node "wants proof" --contains >/dev/null && break
+    sleep 2
+  done
+  shot youtube
+  if [ -z "$answer" ]; then
+    if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube turns this machine away"; else fail "no answer from YouTube"; fi
+    return
+  fi
+  log "ok: YouTube suggests readings"
+  tap "Creative Commons only"
+  sleep 12
+  shot youtube-free
+  share "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+  tap "Add this address"
+  for _ in $(seq 1 40); do
+    dump
+    find_node "Download" >/dev/null && break
+    if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube searches here, but gives out no video"; adb shell input keyevent 4; back; return; fi
+    sleep 2
+  done
+  expect "Blender" --contains
+  tap "Listen" --top
+  plays "a video of YouTube"
+  sleep 5
+  shot youtube-player
+  pause
+  tap "Close the player"
+  tap "Download"
+  for _ in $(seq 1 60); do dump && ! find_node "Download" --contains >/dev/null && break; sleep 2; done
+  if find_node "Download" --contains >/dev/null; then fail "the download of the video did not end"; else log "ok: the video is downloaded"; fi
+  shot youtube-downloaded
+  back
+}
+
 begin
 adb shell am start -n "$PKG/$CODE.MainActivity" >/dev/null
 expect "Find your first book"
@@ -91,6 +134,8 @@ back
 
 server "Audiobookshelf" 13378 audiobookshelf
 server "Jellyfin" 8096 jellyfin
+
+youtube
 
 tap "Listen"
 expect "Continue listening"

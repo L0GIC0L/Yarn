@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.source.Genre
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Order
+import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.source.Tongue
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.components.Cover
@@ -70,7 +71,7 @@ import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.corner
 
-/** LibriVox to search and browse, and the servers the person added. */
+/** LibriVox and YouTube to search and browse, and the servers the person added. */
 @Composable
 fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String) -> Unit, onAdd: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
@@ -91,6 +92,7 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
         IconButton(onAdd) { Icon(Icons.Rounded.Add, "Add a book") }
     }) { inside ->
         LazyVerticalGrid(GridCells.Adaptive(156.dp), inside.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item("place", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Place.entries.map { it.label }, wish.place.ordinal) { model.search(wish.copy(place = Place.entries[it])) } }
             item("search", span = { GridItemSpan(maxLineSpan) }) {
                 TextField(
                     wish.words, { model.search(wish.copy(words = it), typing = true) }, Modifier.fillMaxWidth(), singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
@@ -119,12 +121,20 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
                     items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
                 }
             }
-            item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
+            if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    FilterChip(wish.free, { model.search(wish.copy(free = !wish.free)) }, { Text("Creative Commons only") }, leadingIcon = if (wish.free) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
+                    if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
+                }
+            } else item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
             items(finds.hits, key = { it.id }) { h -> HitTile(h, Modifier.animateItem()) { onBook(model.look(h)) } }
             item("end", span = { GridItemSpan(maxLineSpan) }) {
                 when {
                     finds.trouble != null -> Trouble(finds.trouble) { if (finds.page == 0) model.search(wish) else model.searchOn() }
-                    finds.loading -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
+                    finds.loading -> Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        LoadingIndicator(Modifier.size(64.dp))
+                        if (wish.place == Place.YOUTUBE && finds.page == 0) Text("Asking YouTube. The first time takes a little longer.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+                    }
                     finds.hits.isEmpty() -> Text("Nothing found. Try fewer words or another language.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
                 }

@@ -16,7 +16,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -29,7 +31,10 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Bookmark
 import com.l0gic0l.materialaudiobook.data.Library
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.source.Trouble
+import com.l0gic0l.materialaudiobook.source.YouTube
 import java.io.File
+import java.io.InterruptedIOException
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
 /** What is going on. [playing] means it should be playing, also while it still loads. */
@@ -56,7 +62,7 @@ data class Sleep(val left: Long?, val whole: Long)
  * The one player of the app. It remembers where the person is in every book, counts what they listen to and stops when
  * they fall asleep. All of it runs on the main thread.
  */
-class Player(private val context: Context, private val library: Library, client: OkHttpClient, private val scope: CoroutineScope) {
+class Player(private val context: Context, private val library: Library, client: OkHttpClient, private val youtube: YouTube, private val scope: CoroutineScope) {
     private val state = MutableStateFlow(Now())
     val now: StateFlow<Now> = state.asStateFlow()
 
@@ -80,7 +86,7 @@ class Player(private val context: Context, private val library: Library, client:
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // Files of the phone go past the cache, which only keeps what came over the network.
-                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(OkHttpDataSource.Factory(client)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
+                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory(OkHttpDataSource.Factory(client), ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
             ),
         )
@@ -131,7 +137,11 @@ class Player(private val context: Context, private val library: Library, client:
             override fun onPlayerError(error: PlaybackException) {
                 val book = book
                 val gone = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+                // The address of a video's sound can end early.
+                book?.tracks?.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.page }?.let { youtube.forget(it.url) }
+                val said = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is Trouble }?.message
                 val words = when {
+                    said != null -> said
                     error.errorCode in 2000..2999 && gone -> "The file of this part is gone."
                     error.errorCode in 2000..2999 && book?.onDevice != true -> "Can't reach the audio. Check your connection, or download the book."
                     error.errorCode in 2000..2999 -> "The file could not be read."
@@ -147,6 +157,14 @@ class Player(private val context: Context, private val library: Library, client:
                 applySpeed()
             }
         }
+    }
+
+    /** A video has its sound at an address that changes, so the cache and the library go by its page. Runs where the audio loads. */
+    private fun whereSoundIs(asked: DataSpec): DataSpec {
+        val page = asked.uri.toString()
+        if (!YouTube.knows(page)) return asked
+        val sound = try { runBlocking { youtube.sound(page) } } catch (e: InterruptedException) { throw InterruptedIOException().apply { initCause(e) } }
+        return asked.buildUpon().setUri(sound.url).setHttpRequestHeaders(asked.httpRequestHeaders + sound.headers).build()
     }
 
     private fun boost() {
@@ -165,7 +183,7 @@ class Player(private val context: Context, private val library: Library, client:
 
     /** Loads [book] and starts it at [at], or where the person left it. */
     fun open(book: Book, at: Spot? = null, play: Boolean = true) {
-        if (book.tracks.none { it.playable }) { telling.tryEmit("Download this book first. Videos can't be streamed."); return }
+        if (book.tracks.isEmpty()) return
         val p = library.now.of(book)
         val same = state.value.book == book.id && loaded?.tracks?.map { it.url to it.file } == book.tracks.map { it.url to it.file } && exo.mediaItemCount > 0
         if (!same) {

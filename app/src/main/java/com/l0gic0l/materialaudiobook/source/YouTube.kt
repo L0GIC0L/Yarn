@@ -9,11 +9,14 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Audio from YouTube, through yt-dlp. It is unpacked the first time it is needed and brings itself up to date. */
@@ -52,11 +55,34 @@ class YouTube(private val context: Context) {
         YoutubeDL.getInstance().versionName(context) ?: "newest version"
     }
 
+    /** Long videos that fit [wish]. Before anyone has typed, readings of LibriVox, which are in the public domain. */
+    suspend fun search(wish: Wish, page: Int = 1): List<Hit> {
+        prepare()
+        val request = YoutubeDLRequest(searchOf(wish)).addOption("-J").addOption("--flat-playlist").addOption("--no-warnings").addOption("--playlist-items", "${(page - 1) * PAGE + 1}-${page * PAGE}")
+        return hitsOf(answer(request))
+    }
+
+    private suspend fun answer(request: YoutubeDLRequest): JsonObject = run(request, UUID.randomUUID().toString()) { }.let { parse(it.substring(it.indexOf('{').coerceAtLeast(0))) }
+
+    /** Where the sound of a video is for the next hours, and the [headers] to ask for it with. */
+    data class Sound(val url: String, val headers: Map<String, String>, val until: Long)
+
+    private val sounds = ConcurrentHashMap<String, Sound>()
+
+    suspend fun sound(url: String): Sound {
+        sounds[url]?.takeIf { it.until > System.currentTimeMillis() }?.let { return it }
+        prepare()
+        val j = answer(YoutubeDLRequest(url).addOption("-J").addOption("-f", "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]").addOption("--no-playlist").addOption("--no-warnings"))
+        return soundOf(j, System.currentTimeMillis()).also { sounds[url] = it }
+    }
+
+    /** Asks anew the next time, because the address no longer works. */
+    fun forget(url: String) { sounds.remove(url) }
+
     /** What a video or a playlist holds. */
     suspend fun book(url: String): Book {
         prepare()
-        val out = run(YoutubeDLRequest(url).addOption("-J").addOption("--flat-playlist").addOption("--no-warnings"), UUID.randomUUID().toString()) { }
-        return bookOf(parse(out.substring(out.indexOf('{').coerceAtLeast(0))), url)
+        return bookOf(answer(YoutubeDLRequest(url).addOption("-J").addOption("--flat-playlist").addOption("--no-warnings")), url)
     }
 
     /** Fetches the audio of the video at [url] into [folder], under [name] and an ending that fits it. */
@@ -91,6 +117,30 @@ class YouTube(private val context: Context) {
             else -> error.lines().lastOrNull { "ERROR" in it }?.substringAfter("ERROR:")?.trim()?.take(200)?.ifEmpty { null } ?: "YouTube gave no audio. Updating yt-dlp in Settings may help."
         }
 
+        private const val PAGE = 20
+
+        internal fun searchOf(wish: Wish): String {
+            val words = wish.words.trim()
+            val all = listOfNotNull(words.ifEmpty { "LibriVox" }, wish.genre?.label, wish.tongue.label.takeIf { wish.tongue != Tongue.ANY && wish.tongue != Tongue.ENGLISH }, "audiobook".takeIf { !words.contains("audiobook", ignoreCase = true) })
+            // YouTube's own filters: videos of more than 20 minutes, and Creative Commons on top.
+            return "https://www.youtube.com/results".toHttpUrl().newBuilder().addQueryParameter("search_query", all.joinToString(" ")).addQueryParameter("sp", if (wish.free) "EgYQARgCMAE=" else "EgQQARgC").build().toString()
+        }
+
+        internal fun hitsOf(j: JsonObject): List<Hit> = j.arr("entries").mapNotNull { it as? JsonObject }.mapNotNull { e ->
+            val id = e.words("id") ?: return@mapNotNull null
+            // What is on the air has no length and no end.
+            val seconds = e.words("duration")?.toDoubleOrNull() ?: return@mapNotNull null
+            Hit(idOf("yt", id), e.words("title") ?: "Video", e.words("channel") ?: e.words("uploader").orEmpty(), pictureOf(e.arr("thumbnails")), seconds, Origin.YOUTUBE, "https://www.youtube.com/watch?v=$id")
+        }
+
+        internal fun soundOf(j: JsonObject, now: Long): Sound {
+            val url = j.words("url") ?: throw Trouble("YouTube gave no audio for that video.")
+            val until = url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull()?.let { it * 1000 - 600_000 } ?: (now + 3_600_000)
+            return Sound(url, j.obj("http_headers")?.let { h -> h.keys.associateWith { h.words(it).orEmpty() } }.orEmpty(), until)
+        }
+
+        private fun pictureOf(all: List<JsonElement>): String? = all.mapNotNull { it as? JsonObject }.maxByOrNull { it.words("width")?.toIntOrNull() ?: 0 }?.words("url")
+
         internal fun bookOf(j: JsonObject, url: String): Book {
             val entries = j.arr("entries").mapNotNull { it as? JsonObject }
             fun page(o: JsonObject) = o.words("webpage_url") ?: o.words("url")?.takeIf { it.startsWith("http") } ?: "https://www.youtube.com/watch?v=${o.words("id")}"
@@ -98,10 +148,9 @@ class YouTube(private val context: Context) {
             val tracks = if (entries.isEmpty()) listOf(Track(j.words("title") ?: "Video", page(j), j.words("duration")?.toDoubleOrNull() ?: 0.0, page = true))
             else entries.filter { it.words("title") !in gone }.map { Track(it.words("title") ?: "Video", page(it), it.words("duration")?.toDoubleOrNull() ?: 0.0, page = true) }
             if (tracks.isEmpty()) throw Trouble("There are no videos in that playlist.")
-            val pictures = j.arr("thumbnails").ifEmpty { (entries.firstOrNull() ?: j).arr("thumbnails") }.mapNotNull { it as? JsonObject }
             return Book(
                 id = idOf("yt", j.words("id") ?: url), title = j.words("title") ?: "YouTube", author = j.words("channel") ?: j.words("uploader").orEmpty(), about = j.words("description").orEmpty().trim(),
-                cover = j.words("thumbnail") ?: pictures.maxByOrNull { it.words("width")?.toIntOrNull() ?: 0 }?.words("url"), origin = Origin.YOUTUBE, link = j.words("webpage_url") ?: url, tracks = tracks,
+                cover = j.words("thumbnail") ?: pictureOf(j.arr("thumbnails").ifEmpty { (entries.firstOrNull() ?: j).arr("thumbnails") }), origin = Origin.YOUTUBE, link = j.words("webpage_url") ?: url, tracks = tracks,
                 marks = if (entries.isEmpty()) j.arr("chapters").mapNotNull { it as? JsonObject }.map { Chapter(it.words("title") ?: "Chapter", 0, ((it.words("start_time")?.toDoubleOrNull() ?: 0.0) * 1000).toLong()) } else emptyList(),
             )
         }

@@ -43,7 +43,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val device by lazy { Device(this, library::folderOf) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
-        Player(this, library, http.client, scope).also { p ->
+        Player(this, library, http.client, youtube, scope).also { p ->
             // A server of the person's own hears how far they are, for its other apps.
             p.onRest = { book ->
                 val source = library.now.sources.firstOrNull { it.url.isNotEmpty() && book.origin == Origin.SERVER && book.link.startsWith(it.url.trimEnd('/') + "/") }

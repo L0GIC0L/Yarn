@@ -223,10 +223,20 @@ class SourcesTest {
     @Test fun `videos and playlists become books`() {
         val one = YouTube.bookOf(parse("""{"id":"v","title":"Story","channel":"C","webpage_url":"https://www.youtube.com/watch?v=v","duration":100,"chapters":[{"title":"A","start_time":0},{"title":"B","start_time":50.5}]}"""), "u")
         assertEquals(listOf(0L, 50_500L), one.chapters.map { it.at })
-        assertTrue(!one.tracks[0].playable)
         val list = YouTube.bookOf(parse("""{"id":"p","title":"List","entries":[{"id":"1","title":"One","duration":5},{"id":"2","title":"[Private video]"}]}"""), "u")
         assertEquals(listOf("https://www.youtube.com/watch?v=1"), list.tracks.map { it.url })
         assertTrue(YouTube.knows("https://m.youtube.com/watch?v=1") && !YouTube.knows("https://youtube.com.example.org/"))
+    }
+
+    @Test fun `YouTube is searched for long readings`() {
+        fun asked(wish: Wish) = YouTube.searchOf(wish).toHttpUrl().let { it.queryParameter("search_query") to it.queryParameter("sp") }
+        assertEquals("LibriVox audiobook" to "EgQQARgC", asked(Wish(place = Place.YOUTUBE)))
+        assertEquals("Dracula Audiobook" to "EgYQARgCMAE=", asked(Wish("Dracula Audiobook ", place = Place.YOUTUBE, free = true)))
+        assertEquals("Kafka Horror German audiobook", asked(Wish("Kafka", Genre.HORROR, Tongue.GERMAN)).first)
+        val hits = YouTube.hitsOf(parse("""{"entries":[{"id":"a","title":"Emma","channel":"LibriVox Audiobooks","duration":25427,"thumbnails":[{"url":"s","width":360},{"url":"l","width":720}]},{"id":"b","title":"On the air"}]}"""))
+        assertEquals(listOf(Hit(idOf("yt", "a"), "Emma", "LibriVox Audiobooks", "l", 25427.0, Origin.YOUTUBE, "https://www.youtube.com/watch?v=a")), hits)
+        val sound = YouTube.soundOf(parse("""{"url":"https://r.googlevideo.com/v?expire=2000","http_headers":{"User-Agent":"X"}}"""), 0)
+        assertEquals(1_400_000L to mapOf("User-Agent" to "X"), sound.until to sound.headers)
     }
 
     @Test fun `names sort the way people count`() {

@@ -208,8 +208,7 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             Button(onFiles, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = busy == null, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.AudioFile, null); Text(busy ?: "Choose audio files", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp)) }
             return@Column
         }
-        val playable = book.tracks.any { it.playable }
-        if (playable) Button({ if (playing) model.player.toggle() else { model.play(book); onPlayer() } }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
+        Button({ if (playing) model.player.toggle() else { model.play(book); onPlayer() } }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
             Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(28.dp))
             Text(if (playing) "Pause" else if (p.finished) "Listen again" else if (p.started) "Continue" else "Listen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
         }
@@ -220,10 +219,10 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!mine) FilledTonalButton({ model.add(book); model.tell("Added to your library") }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.LibraryBooks, null, Modifier.size(20.dp)); Text("Add", modifier = Modifier.padding(start = 8.dp)) }
             if (!book.onDevice && (fetching == null || fetching.trouble != null)) {
-                if (playable) FilledTonalButton({ onDownload(book) }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(20.dp)); Text("Download", modifier = Modifier.padding(start = 8.dp)) }
-                else Button({ onDownload(book) }, modifier = Modifier.weight(1f).height(60.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null); Text("Download to listen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp)) }
+                FilledTonalButton({ onDownload(book) }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(20.dp)); Text("Download", modifier = Modifier.padding(start = 8.dp)) }
             }
         }
+        if (book.origin == Origin.YOUTUBE && !book.onDevice) Text("Download only what you may: your own videos, or those under a free license.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
         val torrent = Torrents.of(book)
         if (torrent != null) TorrentButtons(torrent) { model.tell(it) }
         if (fetching != null) Surface(Modifier.fillMaxWidth(), shape = corner(24.dp), color = if (fetching.trouble != null) scheme.errorContainer else scheme.surfaceContainerHigh) {

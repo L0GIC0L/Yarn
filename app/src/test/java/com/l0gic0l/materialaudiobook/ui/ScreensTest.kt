@@ -25,6 +25,9 @@ import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.data.UiPrefs
+import com.l0gic0l.materialaudiobook.source.Hit
+import com.l0gic0l.materialaudiobook.source.Place
+import com.l0gic0l.materialaudiobook.source.Wish
 import com.l0gic0l.materialaudiobook.ui.adaptive.Fold
 import com.l0gic0l.materialaudiobook.ui.player.Panel
 import com.l0gic0l.materialaudiobook.ui.player.PanelPage
@@ -103,6 +106,16 @@ class ScreensTest {
         for (p in Panel.entries) { rule.runOnUiThread { panel.value = p }; shot("panel_${p.name.lowercase()}") }
     }
     private val panel = mutableStateOf(Panel.CHAPTERS)
+
+    @Test fun `YouTube on the Discover page`() {
+        fill()
+        fun hit(title: String, hours: Int) = Hit(title, title, "LibriVox Audiobooks", null, hours * 3600.0, Origin.YOUTUBE, "https://www.youtube.com/watch?v=x")
+        model.finds = Finds(Wish(place = Place.YOUTUBE), listOf(hit("Mansfield Park by Jane Austen, read by Karen Savage", 7), hit("The Lausiac History by Palladius", 4), hit("My Inventions by Nikola Tesla", 5), hit("Persuasion by Jane Austen", 7)), page = 1, end = true)
+        show()
+        tab("Discover")
+        rule.onNodeWithText("Creative Commons only").assertExists()
+        shot("youtube")
+    }
 
     @Test fun `a book without audio asks for files`() {
         fill()

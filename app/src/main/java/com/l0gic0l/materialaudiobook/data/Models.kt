@@ -22,7 +22,6 @@ data class Track(
     val page: Boolean = false,
 ) {
     val onDevice: Boolean get() = file != null || url.startsWith("content:") || url.startsWith("file:")
-    val playable: Boolean get() = onDevice || !page
 }
 
 /** A chapter that starts [at] milliseconds into a track. */

@@ -39,7 +39,7 @@ class Http(base: OkHttpClient = OkHttpClient(), private val sources: () -> List<
     val client: OkHttpClient = plain.newBuilder()
         .addInterceptor { chain ->
             val asked = chain.request()
-            val request = asked.newBuilder().header("User-Agent", AGENT)
+            val request = asked.newBuilder().apply { if (asked.header("User-Agent") == null) header("User-Agent", AGENT) }
             // The token goes to the server it belongs to and nowhere else. OkHttp drops it when a server sends us on to another one.
             val source = if (asked.header("Authorization") == null) sources().filter { it.token.isNotEmpty() && asked.url.isFor(it) }.maxByOrNull { it.url.length } else null
             val answer = chain.proceed(request.apply { source?.let { header("Authorization", it.words()) } }.build())
