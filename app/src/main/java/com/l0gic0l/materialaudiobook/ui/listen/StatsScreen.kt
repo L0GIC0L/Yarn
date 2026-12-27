@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,13 +56,13 @@ fun StatsScreen(model: AppModel, onBook: (String) -> Unit, onBack: () -> Unit) {
     val stats = remember(shelf, today) { Stats(shelf, today) }
     PageScaffold("Statistics", onBack) { inside ->
         PageColumns(inside, {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Number(span(stats.seconds * 1000), "in all", Modifier.weight(1f))
-                Number("${stats.finished}", if (stats.finished == 1) "book finished" else "books finished", Modifier.weight(1f))
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Number(span(stats.seconds * 1000), "in all", Modifier.weight(1f).fillMaxHeight())
+                Number("${stats.finished}", if (stats.finished == 1) "book finished" else "books finished", Modifier.weight(1f).fillMaxHeight())
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Number(span(stats.pace * 1000), "a day lately", Modifier.weight(1f))
-                Number(stats.longest?.let { span(it.second * 1000) } ?: "0 min", stats.longest?.let { "on your longest day, ${DAY.format(it.first)}" } ?: "on your longest day", Modifier.weight(1f))
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Number(span(stats.pace * 1000), "a day lately", Modifier.weight(1f).fillMaxHeight())
+                Number(stats.longest?.let { span(it.second * 1000) } ?: "0 min", stats.longest?.let { "on your longest day, ${DAY.format(it.first)}" } ?: "on your longest day", Modifier.weight(1f).fillMaxHeight())
             }
             Months(stats.months)
         }, {

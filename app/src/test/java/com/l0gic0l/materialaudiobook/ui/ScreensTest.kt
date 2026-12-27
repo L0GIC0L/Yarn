@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -340,6 +342,36 @@ class ScreensTest {
         assertTrue(findSettings(pages, "no such thing").isEmpty())
         // The same title twice would leave two rows that nobody can tell apart.
         pages.flatMap { p -> p.groups.flatMap { it.rows }.map { it.title } }.let { assertEquals(it.toSet().size, it.size) }
+    }
+
+    @Test fun `read along, search and quotes`() {
+        fill()
+        val b = model.library.now.book("pride")!!
+        val texts = model.app.scribe.texts
+        texts.drop(b.id)
+        val said = "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife. However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families. My dear Mr. Bennet, said his lady to him one day, have you heard that Netherfield Park is let at last?".split(' ')
+        show()
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick()
+        rule.onNodeWithContentDescription("Read along").performClick()
+        rule.onNodeWithText("English, 104 MB").assertExists()
+        shot("words_model")
+        rule.runOnUiThread { texts.add(b.id, b.tracks[17].url, com.l0gic0l.materialaudiobook.said.Piece(300_000, 330_000, said, said.indices.map { 304_000L + it * 330 })) }
+        shot("words")
+        // The word at the end of the first line starts at 305 seconds or so.
+        rule.onNodeWithText("It is a truth", substring = true).performTouchInput { click(center) }
+        rule.waitForIdle()
+        assertTrue("${model.player.spot}", model.player.spot.at in 304_001..309_000)
+        rule.onNodeWithText("It is a truth", substring = true).performTouchInput { longClick(center) }
+        shot("words_line")
+        rule.onNodeWithText("Save as a quote").performClick()
+        rule.waitForIdle()
+        assertTrue(model.library.now.of(b).bookmarks.last().quote.startsWith("It is a truth"))
+        rule.onNodeWithContentDescription("Search what was said").performClick()
+        shot("said")
+        rule.onNode(hasSetTextAction()).performTextInput("truth")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Said 2 times").fetchSemanticsNodes().isNotEmpty() }
+        shot("said_found")
+        texts.drop(b.id)
     }
 
     @Test fun `statistics`() {

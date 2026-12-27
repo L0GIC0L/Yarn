@@ -13,6 +13,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Ear
+import com.l0gic0l.materialaudiobook.data.Bookmark
 import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.PhoneFolder
@@ -74,6 +76,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val notices = Channel<Notice>(Channel.BUFFERED)
     val told = notices.receiveAsFlow()
+    /** Fetches the model [ear], and uses it from then on. */
+    fun getEar(ear: Ear) { prefs { copy(ear = ear) }; if (ear !in app.voices.there.value) app.voices.fetch(ear) { tell("The speech model is ready") } }
+
+    fun quote(book: Book, spot: Spot, text: String) {
+        val mark = Bookmark(System.currentTimeMillis(), spot, quote = text)
+        library.progress(book.id) { copy(bookmarks = bookmarks + mark) }
+        tell("Quote saved", "Undo") { library.progress(book.id) { copy(bookmarks = bookmarks - mark) } }
+    }
+
     fun tell(text: String, action: String? = null, until: Long = Long.MAX_VALUE, act: () -> Unit = {}) { notices.trySend(Notice(text, action, until, act)) }
 
     init {
@@ -320,7 +331,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun removeAll(books: List<Book>) {
         val before = books.map { it to library.now.of(it) }
-        for (b in books) { player.close(b.id); app.downloads.stop(b.id); previews.remove(b.id); library.remove(b.id) }
+        for (b in books) { player.close(b.id); app.downloads.stop(b.id); previews.remove(b.id); app.writing.stop(b.id); library.remove(b.id) }
+        // What was written down stays until nobody can want the books back.
+        scope.launch { delay(60_000); for (b in books) if (library.now.book(b.id) == null) app.scribe.texts.drop(b.id) }
         tell(if (books.size == 1) "Removed ${books[0].title}" else "Removed ${books.size} books", "Undo") { before.forEach { (b, p) -> library.restore(b, p) } }
     }
 

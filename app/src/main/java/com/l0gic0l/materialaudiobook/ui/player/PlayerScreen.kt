@@ -1,6 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -49,6 +51,7 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -175,7 +178,7 @@ internal enum class Panel { CHAPTERS, SPEED, SLEEP, MARKS }
 
 /** The whole player. It rises over the app, and a drag down puts it away. */
 @Composable
-fun PlayerScreen(model: AppModel, open: Boolean, onClose: () -> Unit, onBook: (String) -> Unit) {
+fun PlayerScreen(model: AppModel, open: Boolean, onClose: () -> Unit, onBook: (String) -> Unit, onSaid: (String) -> Unit) {
     val now by model.player.now.collectAsStateWithLifecycle()
     val book = shownBook(model, now)
     val at = remember { Animatable(if (open) 1f else 0f) }
@@ -200,27 +203,34 @@ fun PlayerScreen(model: AppModel, open: Boolean, onClose: () -> Unit, onBook: (S
                 }.background(Brush.verticalGradient(listOf(scheme.primaryContainer, scheme.surface)))
                     // Nothing under the player is to be touched.
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }.then(drag),
-            ) { CompositionLocalProvider(LocalContentColor provides scheme.onSurface) { Face(model, book, now, onClose) { onBook(book.id) } } }
+            ) { CompositionLocalProvider(LocalContentColor provides scheme.onSurface) { Face(model, book, now, onClose, { onSaid(book.id) }) { onBook(book.id) } } }
         }
     }
 }
 
 @Composable
-private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onBook: () -> Unit) {
+private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onSaid: () -> Unit, onBook: () -> Unit) {
     val spot by rememberSpot(model, book, now)
     val prefs = LocalPrefs.current
     val view = LocalView.current
     DisposableEffect(prefs.awake) { view.keepScreenOn = prefs.awake; onDispose { view.keepScreenOn = false } }
     val playing = now.playing && now.book == book.id
+    val tick = rememberTick()
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     val room = LocalRoom.current
     val inside = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-    val picture: @Composable (Modifier) -> Unit = { m -> BoxWithConstraints(m.padding(16.dp), contentAlignment = Alignment.Center) { Picture(model, book, playing, minOf(maxWidth, maxHeight, 480.dp)) } }
+    val picture: @Composable (Modifier) -> Unit = { m ->
+        Crossfade(prefs.readAlong, m, MaterialTheme.motionScheme.defaultEffectsSpec(), "words") { words ->
+            if (words) Words(model, book, now, spot, Modifier.fillMaxSize(), onSaid)
+            else BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) { Picture(model, book, playing, minOf(maxWidth, maxHeight, 480.dp)) }
+        }
+    }
     val controls: @Composable (Modifier) -> Unit = { m -> Controls(model, book, now, spot, playing, m) { panel = it } }
     Column(inside) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
             Text(if (book.length > 0) "${span(((book.length - book.elapsed(spot)) / if (prefs.realTime) now.speed else 1f).toLong())} left" else "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            IconToggleButton(prefs.readAlong, { v -> tick(); model.prefs { copy(readAlong = v) } }) { Icon(Icons.Rounded.Lyrics, "Read along") }
             IconButton(onBook) { Icon(Icons.Rounded.Info, "About this book") }
         }
         when (room) {

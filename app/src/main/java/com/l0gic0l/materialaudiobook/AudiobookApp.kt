@@ -14,6 +14,9 @@ import com.l0gic0l.materialaudiobook.data.PhoneFolder
 import com.l0gic0l.materialaudiobook.data.PhoneVault
 import com.l0gic0l.materialaudiobook.data.Store
 import com.l0gic0l.materialaudiobook.play.Player
+import com.l0gic0l.materialaudiobook.said.Scribe
+import com.l0gic0l.materialaudiobook.said.Texts
+import com.l0gic0l.materialaudiobook.said.Voices
 import com.l0gic0l.materialaudiobook.source.Archive
 import com.l0gic0l.materialaudiobook.source.Device
 import com.l0gic0l.materialaudiobook.source.Folders
@@ -25,6 +28,7 @@ import com.l0gic0l.materialaudiobook.source.Sponsors
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.widget.PlayerWidget
 import com.l0gic0l.materialaudiobook.work.Downloads
+import com.l0gic0l.materialaudiobook.work.Writing
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +58,9 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val servers by lazy { Servers(http, links, folders) }
     val device by lazy { Device(this, library::folderOf) }
     val downloads by lazy { Downloads(this) }
+    val voices by lazy { Voices(this, { http.client }, scope) }
+    val scribe by lazy { Scribe(library, player, voices, Texts(File(noBackupFilesDir, "words")), youtube, scope) }
+    val writing by lazy { Writing(this) }
     val player by lazy {
         Player(this, library, http.client, youtube, sponsors, scope).also { p ->
             // A server of the person's own hears how far they are, for its other apps.

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -114,7 +115,7 @@ import com.l0gic0l.materialaudiobook.work.Fetching
 
 /** Everything about one book, in the library or not yet. */
 @Composable
-fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit, onBook: (String) -> Unit = {}) {
+fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit, onBook: (String) -> Unit = {}, onSaid: () -> Unit = {}) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val fetching by model.app.downloads.state.collectAsStateWithLifecycle()
@@ -147,6 +148,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             entry("Edit title and author") { editing = true }
                             entry("Series") { placing = true }
                             entry("Categories") { collecting = true }
+                            if (mine.tracks.isNotEmpty()) entry("What was said") { onSaid() }
                             entry("Choose a cover") { picture.launch("image/*") }
                             if (mine.tracks.withIndex().any { (i, t) -> t.page && mine.marks.none { it.track == i } }) entry("Split by YouTube chapters") { model.splitVideos(mine) }
                             entry("Add audio files") { choose() }
@@ -180,7 +182,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                     if (p.bookmarks.isNotEmpty()) {
                         item("marks") { Title("Bookmarks") }
                         itemsIndexed(p.bookmarks.sortedBy { book.elapsed(it.spot) }, key = { _, m -> "m${m.made}" }) { i, m ->
-                            Entry(m.note.ifEmpty { book.chapters.getOrNull(book.chapterAt(m.spot))?.title.orEmpty() }, clock(if (book.length > 0) book.elapsed(m.spot) else m.spot.at), i, p.bookmarks.size, false, { Icon(Icons.Rounded.Bookmark, null, tint = scheme.tertiary) }, trailing = {
+                            Entry(m.words(book), clock(if (book.length > 0) book.elapsed(m.spot) else m.spot.at), i, p.bookmarks.size, false, { Icon(if (m.quote.isEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.FormatQuote, null, tint = scheme.tertiary) }, trailing = {
                                 IconButton({ model.library.progress(id) { copy(bookmarks = bookmarks - m) } }) { Icon(Icons.Rounded.Close, "Remove this bookmark") }
                             }) { model.play(book, m.spot); onPlayer() }
                         }

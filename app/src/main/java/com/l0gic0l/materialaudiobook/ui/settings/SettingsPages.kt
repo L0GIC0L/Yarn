@@ -16,6 +16,7 @@ import com.l0gic0l.materialaudiobook.data.Backdrop
 import com.l0gic0l.materialaudiobook.data.Contrast
 import com.l0gic0l.materialaudiobook.data.Corners
 import com.l0gic0l.materialaudiobook.data.CoverSize
+import com.l0gic0l.materialaudiobook.data.Ear
 import com.l0gic0l.materialaudiobook.data.HapticStrength
 import com.l0gic0l.materialaudiobook.data.IconShape
 import com.l0gic0l.materialaudiobook.data.MotionSpeed
@@ -30,10 +31,13 @@ import com.l0gic0l.materialaudiobook.data.ShelfSort
 import com.l0gic0l.materialaudiobook.data.SkipKind
 import com.l0gic0l.materialaudiobook.data.SoundShape
 import com.l0gic0l.materialaudiobook.data.StartPage
+import com.l0gic0l.materialaudiobook.data.TextSize
 import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.data.UiPrefs
+import com.l0gic0l.materialaudiobook.said.Getting
 import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.megabytes
 import com.l0gic0l.materialaudiobook.ui.times
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -53,6 +57,9 @@ internal class SettingsActions(
     val browse: (String) -> Unit = {},
 )
 
+/** The speech models on the phone, and the one on its way. */
+internal class Ears(val there: Set<Ear> = emptySet(), val getting: Getting? = null)
+
 private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
 
@@ -64,7 +71,7 @@ private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
 }
 
 /** Everything that can be set, by page. */
-internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions): List<SettingPage> {
+internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, ears: Ears = Ears()): List<SettingPage> {
     val p = shelf.prefs
     fun group(title: String?, rows: Rows.() -> Unit) = SettingGroup(title, Rows(model::prefs).apply(rows).list)
     return listOf(
@@ -93,6 +100,32 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions):
             switch("Turning shapes", "Behind the cover, while there is sound", Icons.Rounded.Interests, p.spin) { copy(spin = it) }
             switch("Colors from the cover", "Every book has its own", Icons.Rounded.Image, p.coverColor) { copy(coverColor = it) }
         })),
+        SettingPage("words", "Read along", "Words on the screen, speech model", Icons.Rounded.Lyrics, 40f, listOf(
+            group("Words") {
+                switch("Words instead of the cover", "The player shows what is said, word by word", Icons.Rounded.Lyrics, p.readAlong) { copy(readAlong = it) }
+                pick("Size of the words", null, Icons.Rounded.FormatSize, TextSize.entries, p.textSize, { it.label }) { copy(textSize = it) }
+                switch("Use the captions of videos", "Where YouTube has them. Off, the phone always listens for itself.", Icons.Rounded.ClosedCaption, p.captions) { copy(captions = it) }
+            },
+            group("Who listens") {
+                val getting = ears.getting
+                for (e in Ear.entries) {
+                    val have = e in ears.there
+                    val fetching = getting?.takeIf { it.ear == e }
+                    action(
+                        "Speech model: ${e.label}",
+                        when {
+                            fetching?.trouble != null -> fetching.trouble
+                            fetching != null -> if (fetching.unpacking) "Unpacking" else "Fetching, ${(fetching.part * 100).toInt()}%. Touch to stop."
+                            have && e == p.ear -> "In use. ${e.about}."
+                            have -> "On the phone. Touch to use it."
+                            !model.app.voices.fits(e) -> "Needs a phone with more memory"
+                            else -> "${e.about.trimEnd('.')}. Touch to fetch ${megabytes(e.bytes)}."
+                        }, if (have && e == p.ear) Icons.Rounded.CheckCircle else Icons.Rounded.Hearing,
+                    ) { if (fetching != null && fetching.trouble == null) model.app.voices.stop() else if (model.app.voices.fits(e)) model.getEar(e) }
+                }
+                for (e in ears.there.sorted()) action("Delete the model for ${e.label}", "What it wrote down stays", Icons.Rounded.Delete) { model.app.voices.delete(e) }
+            },
+        )),
         SettingPage("sound", "Sound", "Even volume, equalizer, silence", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {
             pick("Equalizer", "Which pitches come out stronger", Icons.Rounded.Equalizer, SoundShape.entries, p.sound, { it.label }) { copy(sound = it) }
             pick("Louder", "For quiet recordings, in decibels", Icons.AutoMirrored.Rounded.VolumeUp, listOf(0, 1, 2, 3, 4), p.boost, { if (it == 0) "Off" else "+${it * 3}" }) { copy(boost = it) }
@@ -208,6 +241,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions):
         )),
         SettingPage("about", "About", "Version ${BuildConfig.VERSION_NAME}, licenses", Icons.Rounded.Info, 15f, listOf(group(null) {
             action("Material Audiobook ${BuildConfig.VERSION_NAME}", "Free software under the GPL 3", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/material-audiobook") }
+            action("Speech models by NVIDIA", "Parakeet, CC BY 4.0, run by sherpa-onnx, Apache 2.0", Icons.Rounded.Hearing) { act.browse("https://github.com/k2-fsa/sherpa-onnx") }
             action("Read by LibriVox", "Books in the public domain, read by volunteers", Icons.Rounded.RecordVoiceOver) { act.browse("https://librivox.org") }
             action("Kept by the Internet Archive", "Keeps the recordings of LibriVox, Project Gutenberg and old radio", Icons.Rounded.AccountBalance) { act.browse("https://archive.org") }
         })),

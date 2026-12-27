@@ -6,6 +6,7 @@ import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Track
+import com.l0gic0l.materialaudiobook.said.Piece
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
@@ -166,6 +167,20 @@ class YouTube(private val context: Context) {
         return chaptersOf(answer(ask(url).addOption("-J").addOption("--no-playlist").addOption("--ignore-no-formats-error"))).also { onChapters(url, it) }
     }
 
+    /** What is said in a video by its own captions, or by those YouTube made; null when there are none. */
+    suspend fun captions(url: String): Piece? {
+        prepare()
+        val folder = File(context.cacheDir, "captions-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            // Those of the language that is spoken end in "orig"; others may be translations.
+            run(ask(url).addOption("--skip-download").addOption("--no-playlist").addOption("--ignore-no-formats-error").addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", ".*-orig,en").addOption("--sub-format", "json3").addOption("-o", "${folder.path}/c.%(ext)s"), UUID.randomUUID().toString()) { }
+            val file = folder.listFiles().orEmpty().filter { it.extension == "json3" }.maxByOrNull { if ("-orig" in it.name) 1 else 0 } ?: return null
+            return withContext(Dispatchers.Default) { captionsOf(parse(file.readText())) }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     /** Fetches the audio of the video at [url] into [folder], under [name] and an ending that fits it. */
     suspend fun download(url: String, folder: File, name: String, onPart: (Float) -> Unit): File {
         prepare()
@@ -234,6 +249,32 @@ class YouTube(private val context: Context) {
             id = idOf("yt", parts.joinToString { it.link }), title = title, author = author, cover = parts.first().cover, origin = Origin.YOUTUBE, link = parts.first().link,
             tracks = parts.map { Track(it.title, it.link, it.seconds, page = true) },
         )
+
+        /** The words of captions in YouTube's own form. Where it gives times for whole lines only, the words share them by their length. */
+        internal fun captionsOf(j: JsonObject): Piece? {
+            val words = ArrayList<String>()
+            val at = ArrayList<Long>()
+            var end = 0L
+            for (e in j.arr("events").mapNotNull { it as? JsonObject }) {
+                val start = e.words("tStartMs")?.toLongOrNull() ?: continue
+                val long = e.words("dDurationMs")?.toLongOrNull() ?: 0
+                val pieces = e.arr("segs").mapNotNull { it as? JsonObject }
+                val line = pieces.joinToString("") { it.words("utf8").orEmpty() }
+                // What is no speech stands in brackets, like [Music].
+                if (line.isBlank() || line.trim().let { it.startsWith("[") && it.endsWith("]") }) continue
+                end = maxOf(end, start + long)
+                if (pieces.size > 1 || pieces[0].words("tOffsetMs") != null || "aAppend" in e) for (p in pieces) {
+                    val said = p.words("utf8").orEmpty().trim()
+                    if (said.isNotEmpty()) for (w in said.split(Regex("\\s+"))) { words += w; at += start + (p.words("tOffsetMs")?.toLongOrNull() ?: 0) }
+                } else {
+                    val all = line.trim().split(Regex("\\s+"))
+                    var before = 0
+                    val whole = all.sumOf { it.length + 1 }
+                    for (w in all) { words += w; at += start + long * before / whole; before += w.length + 1 }
+                }
+            }
+            return if (words.isEmpty()) null else Piece(0, end, words, at)
+        }
 
         internal fun chaptersOf(j: JsonObject) = j.arr("chapters").mapNotNull { it as? JsonObject }.map { Chapter(it.words("title") ?: "Chapter", 0, ((it.words("start_time")?.toDoubleOrNull() ?: 0.0) * 1000).toLong()) }
 

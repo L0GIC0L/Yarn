@@ -13,6 +13,16 @@ enum class CoverSize(val label: String, val wide: Int) { SMALL("Small", 116), ME
 /** How strongly the phone has to be shaken, in g. */
 enum class ShakeForce(val label: String, val g: Float) { LIGHT("Light", 1.7f), MEDIUM("Medium", 2.4f), STRONG("Strong", 3.2f) }
 
+/** The models that turn speech into words. */
+enum class Ear(val label: String, val about: String, val bytes: Long, val url: String, val sha: String) {
+    SMALL("English", "Quick, and right for most books", 104_337_827, "$MODELS/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b"),
+    LARGE("25 languages", "The most exact, for English and European languages. Takes about three times as long, and 700 MB on the phone.", 488_140_948, "$MODELS/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"),
+}
+private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+
+/** How large the words are while reading along, in sp. */
+enum class TextSize(val label: String, val sp: Int) { SMALL("Small", 20), MEDIUM("Medium", 26), LARGE("Large", 34) }
+
 enum class StartPage(val label: String) { LISTEN("Listen"), LIBRARY("Library"), DISCOVER("Discover") }
 
 /** Shapes of the sound. [gain] is in dB, by the pitch in Hz. */
@@ -61,6 +71,12 @@ data class UiPrefs(
     val wholeBar: Boolean = false,
     /** Times that are left count the speed. */
     val realTime: Boolean = true,
+    /** The player shows the words as they are said. */
+    val readAlong: Boolean = false,
+    val ear: Ear = Ear.SMALL,
+    val textSize: TextSize = TextSize.MEDIUM,
+    /** Takes the captions of a video where it has any, instead of listening to it. */
+    val captions: Boolean = true,
     /** The screen stays on while the player is open. */
     val awake: Boolean = false,
     /** Shapes turn behind the cover in the player. */

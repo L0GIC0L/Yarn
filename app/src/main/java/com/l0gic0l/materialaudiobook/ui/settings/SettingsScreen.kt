@@ -165,7 +165,9 @@ private fun rememberPages(model: AppModel, onServer: () -> Unit): List<SettingPa
     val log = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { if (it != null) model.exportLog(it) }
     val folder = rememberLauncherForActivityResult(PickFolder()) { if (it != null) model.downloadTo(it) }
     if (resetting) AlertDialog({ resetting = false }, { TextButton({ resetting = false; model.resetPrefs() }) { Text("Reset") } }, dismissButton = { TextButton({ resetting = false }) { Text("Cancel") } }, title = { Text("Reset settings?") }, text = { Text("Your books, places, servers and folders stay.") })
-    return settingsPages(shelf, model, SettingsActions(
+    val there by model.app.voices.there.collectAsStateWithLifecycle()
+    val getting by model.app.voices.getting.collectAsStateWithLifecycle()
+    return settingsPages(shelf, model, ears = Ears(there, getting), act = SettingsActions(
         save = { save.launch("material-audiobook.json") },
         // Some file managers do not know that a backup is JSON.
         load = { load.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },

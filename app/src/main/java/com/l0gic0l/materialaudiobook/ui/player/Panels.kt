@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -150,7 +151,7 @@ private fun Marks(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Heading("Bookmarks") }
             if (marks.isNotEmpty()) IconButton({
-                val text = marks.joinToString("\n", "${book.title}\n\n") { m -> listOf(time(m.spot), book.chapters.getOrNull(book.chapterAt(m.spot))?.title.orEmpty(), m.note).filter { it.isNotEmpty() }.joinToString(" \u00B7 ") }
+                val text = marks.joinToString("\n", "${book.title}\n\n") { m -> listOf(time(m.spot), book.chapters.getOrNull(book.chapterAt(m.spot))?.title.orEmpty(), m.note, if (m.quote.isEmpty()) "" else "\u201C${m.quote}\u201D").filter { it.isNotEmpty() }.joinToString(" \u00B7 ") }
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
             }, Modifier.padding(end = 12.dp)) { Icon(Icons.Rounded.Share, "Share the bookmarks") }
         }
@@ -160,7 +161,7 @@ private fun Marks(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) 
         }
         LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp)) {
             itemsIndexed(marks, key = { _, m -> m.made }) { i, m ->
-                Entry(m.note.ifEmpty { book.chapters.getOrNull(book.chapterAt(m.spot))?.title.orEmpty() }, time(m.spot), i, marks.size, false, { Icon(Icons.Rounded.Bookmark, null, tint = MaterialTheme.colorScheme.tertiary) }, trailing = {
+                Entry(m.words(book), time(m.spot), i, marks.size, false, { Icon(if (m.quote.isEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.FormatQuote, null, tint = MaterialTheme.colorScheme.tertiary) }, trailing = {
                     IconButton({ model.library.progress(book.id) { copy(bookmarks = bookmarks - m) } }) { Icon(Icons.Rounded.Close, "Remove this bookmark") }
                 }) { model.player.jump(m.spot); onClose() }
             }

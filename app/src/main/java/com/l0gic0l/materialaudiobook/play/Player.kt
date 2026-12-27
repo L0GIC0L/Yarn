@@ -17,6 +17,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -115,6 +116,9 @@ class Player(private val context: Context, private val library: Library, client:
         }
     }
 
+    /** Where sound comes from. Files of the phone go past the cache, which only keeps what came over the network. */
+    val sources: DataSource.Factory = DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory({ Slices(OkHttpDataSource.Factory(client).createDataSource()) }, ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() })
+
     private val leveler = Leveler()
 
     val exo: ExoPlayer = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
@@ -123,8 +127,7 @@ class Player(private val context: Context, private val library: Library, client:
     })
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
-                // Files of the phone go past the cache, which only keeps what came over the network.
-                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory({ Slices(OkHttpDataSource.Factory(client).createDataSource()) }, ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
+                sources,
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
             ).setLoadErrorHandlingPolicy(patience),
         )

@@ -4,5 +4,6 @@
     <include domain="file" path="books.json" />
     <include domain="file" path="progress.json" />
     <include domain="file" path="days.json" />
+    <include domain="file" path="heard.json" />
     <include domain="file" path="settings.json" />
 </full-backup-content>

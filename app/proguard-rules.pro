@@ -6,3 +6,5 @@
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**
 -dontwarn org.w3c.dom.bootstrap.**
+# Its native half looks these up by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

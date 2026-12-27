@@ -104,6 +104,7 @@ import com.l0gic0l.materialaudiobook.ui.adaptive.rememberFold
 import com.l0gic0l.materialaudiobook.ui.adaptive.roomFor
 import com.l0gic0l.materialaudiobook.ui.adaptive.splitAt
 import com.l0gic0l.materialaudiobook.ui.book.BookScreen
+import com.l0gic0l.materialaudiobook.ui.book.SaidScreen
 import com.l0gic0l.materialaudiobook.ui.components.LocalReachesBottom
 import com.l0gic0l.materialaudiobook.ui.components.keyboardUp
 import com.l0gic0l.materialaudiobook.ui.discover.DiscoverScreen
@@ -179,6 +180,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     val room = LocalRoom.current
     val pair = room == Room.PAIR || room == Room.BOOK
     fun open(id: String) { if (pair && (route == "library" || route == "discover" || route == "source/{id}")) beside = id else nav.navigate("book/$id") { launchSingleTop = true } }
+    fun said(id: String) = nav.navigate("said/$id") { launchSingleTop = true }
     fun download(start: () -> Unit) {
         // Without the permission downloads run all the same, only unseen.
         if (Build.VERSION.SDK_INT >= 33 && activity?.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -201,7 +203,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
 
     val wide = room == Room.RAIL || room == Room.PAIR || room == Room.BOOK
     fun go(t: Tab) { beside = null; if (t == tab) setting = null; nav.toTab(t.route, t == tab) }
-    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open) }
+    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open, onSaid = { said(id) }) }
     val listed: @Composable (@Composable () -> Unit) -> Unit = { list -> ListAndBook(beside, pair, list) { id -> book(id) { beside = null } } }
     val mini: @Composable () -> Unit = { MiniPlayer(model, onOpen = { player = true }) }
     Box(Modifier.fillMaxSize()) {
@@ -227,6 +229,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                                 ListAndBook(page, pair, { SettingsScreen(model, page.takeIf { pair }, setting == null && !player || pair, onServer) { setting = it } }) { id -> SettingsPageScreen(model, id, onServer, if (pair) null else ({ setting = null })) }
                             }
                             screen("book/{id}", gesture, motion) { e -> book(e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
+                            screen("said/{id}", gesture, motion) { e -> SaidScreen(model, e.arguments?.getString("id").orEmpty(), onPlayer = { player = true }) { if (e.resumed) nav.popBackStack() } }
                             screen("source/{id}", gesture, motion) { e -> listed { SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) { beside = null; nav.popBackStack() } } } }
                         }
                     }
@@ -239,7 +242,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                 }
             }
         }
-        PlayerScreen(model, player, onClose = { player = false }, onBook = { id -> player = false; open(id) })
+        PlayerScreen(model, player, onClose = { player = false }, onBook = { id -> player = false; open(id) }, onSaid = { id -> player = false; said(id) })
         if (player) SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         BackHandler(player) { player = false }
     }

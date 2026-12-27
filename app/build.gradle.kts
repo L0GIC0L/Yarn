@@ -29,6 +29,8 @@ android {
     packaging {
         // The Python is a program that Android has to unpack before it can run.
         jniLibs.useLegacyPackaging = true
+        // Only for programs in C.
+        jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
         resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
 
@@ -106,6 +108,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.youtubedl)
+    implementation(libs.androidx.media3.inspector)
+    implementation(libs.commons.compress)
+    implementation("com.k2fsa:sherpa-onnx:${libs.versions.sherpa.get()}@aar")
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

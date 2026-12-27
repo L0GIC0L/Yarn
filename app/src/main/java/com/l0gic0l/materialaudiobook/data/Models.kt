@@ -100,7 +100,10 @@ data class Book(
 data class Spot(val track: Int = 0, val at: Long = 0)
 
 @Serializable
-data class Bookmark(val made: Long, val spot: Spot, val note: String = "")
+data class Bookmark(val made: Long, val spot: Spot, val note: String = "", /** What is said there, word for word. */ val quote: String = "") {
+    /** Its note or its quote, or else the chapter it is in. */
+    fun words(book: Book): String = note.ifEmpty { if (quote.isNotEmpty()) "\u201C$quote\u201D" else book.chapters.getOrNull(book.chapterAt(spot))?.title.orEmpty() }
+}
 
 /** How long a book was listened to, by day, in seconds. It outlives the book. */
 @Serializable
