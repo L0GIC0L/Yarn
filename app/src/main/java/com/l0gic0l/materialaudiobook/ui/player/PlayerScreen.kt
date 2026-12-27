@@ -1,5 +1,6 @@
 package com.l0gic0l.materialaudiobook.ui.player
 
+import com.l0gic0l.materialaudiobook.ui.expressive.PopIcon
 import androidx.compose.material.icons.rounded.MusicNote
 import com.l0gic0l.materialaudiobook.data.Noise
 import androidx.compose.animation.AnimatedVisibility
@@ -173,7 +174,7 @@ fun MiniPlayer(model: AppModel, onOpen: () -> Unit) {
                     Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                         val part = Progress(spot).part(book)
                         CircularWavyProgressIndicator({ part }, Modifier.size(52.dp), color = scheme.primary, trackColor = scheme.primary.copy(alpha = 0.2f), amplitude = { if (playing) 1f else 0f })
-                        IconButton({ tick(); model.player.toggle() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
+                        IconButton({ tick(); model.player.toggle() }) { PopIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
                     }
                 }
             }
@@ -318,7 +319,7 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             Key(0.62f, 60.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(20.dp), "Previous chapter", { ready { model.player.chapter(-1) } }) { Icon(Icons.Rounded.SkipPrevious, null) }
             Key(0.9f, 76.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(26.dp), "Back ${prefs.back} seconds", { ready { model.player.skip(-prefs.back) } }) { Text("\u2212${prefs.back}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold) }
             Key(1.25f, 92.dp, scheme.primary, scheme.onPrimary, corner(if (playing) 30.dp else 46.dp), if (playing) "Pause" else "Play", { tick(); if (now.book != book.id) model.play(book) else model.player.toggle() }) {
-                if (now.loading && playing) CircularWavyProgressIndicator(Modifier.size(44.dp), color = scheme.onPrimary, trackColor = scheme.onPrimary.copy(alpha = 0.25f)) else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(46.dp))
+                if (now.loading && playing) CircularWavyProgressIndicator(Modifier.size(44.dp), color = scheme.onPrimary, trackColor = scheme.onPrimary.copy(alpha = 0.25f)) else PopIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(46.dp))
             }
             Key(0.9f, 76.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(26.dp), "Forward ${prefs.forward} seconds", { ready { model.player.skip(prefs.forward) } }) { Text("+${prefs.forward}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold) }
             Key(0.62f, 60.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(20.dp), "Next chapter", { ready { model.player.chapter(1) } }) { Icon(Icons.Rounded.SkipNext, null) }

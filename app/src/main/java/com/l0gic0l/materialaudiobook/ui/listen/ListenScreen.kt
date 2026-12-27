@@ -1,5 +1,8 @@
 package com.l0gic0l.materialaudiobook.ui.listen
 
+import com.l0gic0l.materialaudiobook.ui.expressive.PopIcon
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -97,18 +100,33 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit,
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
                 val current = shelf.current
                 val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
-                if (wide && hero != null) item("hero") { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { hero(Modifier.weight(1.15f)); Days(shelf, onStats, Modifier.weight(1f).arriving(1), 220.dp) } }
+                if (wide && hero != null) item("hero") { AsHigh({ hero(Modifier) }) { Days(shelf, onStats, Modifier.arriving(1), null) } }
                 else {
                     if (hero != null) item("hero") { hero(Modifier) }
                     item("days") { Days(shelf, onStats, Modifier.arriving(1)) }
                 }
-                if (current.size > 1) item("more") { Strip("Pick up again", current.drop(1).take(12), shelf, Modifier.arriving(2), onBook) }
                 val new = shelf.books.filter { shelf.of(it).heard == 0L }.sortedByDescending { it.added }.take(12)
-                if (new.isNotEmpty()) item("new") { Strip("Waiting for you", new, shelf, Modifier.arriving(3), onBook) }
                 val done = shelf.books.filter { shelf.of(it).finished && !it.isShow }.sortedByDescending { shelf.of(it).heard }.take(12)
-                if (done.isNotEmpty()) item("done") { Strip("Finished", done, shelf, Modifier.arriving(4), onBook) }
+                val strips = listOf("Pick up again" to current.drop(1).take(12), "Waiting for you" to new, "Finished" to done).filter { it.second.isNotEmpty() }
+                // Where there is room for two strips side by side, a short one leaves no empty half behind it.
+                strips.chunked(if (wide) 2 else 1).forEachIndexed { r, row ->
+                    item(row[0].first) { Row(Modifier.fillMaxWidth()) { for ((name, books) in row) Strip(name, books, shelf, Modifier.weight(1f).arriving(r + 2), onBook) } }
+                }
             }
         }
+    }
+}
+
+/** Two things side by side, the [second] made as high as the [first]. Both bring a margin of 16 dp, and the two in the middle become one. */
+@Composable
+private fun AsHigh(first: @Composable () -> Unit, second: @Composable () -> Unit) = Layout(listOf(first, second), Modifier.fillMaxWidth()) { (a, b), room ->
+    val margin = 16.dp.roundToPx()
+    val left = (room.maxWidth * 0.535f).toInt()
+    val one = a.first().measure(Constraints(minWidth = left, maxWidth = left, minHeight = 220.dp.roundToPx()))
+    val two = b.first().measure(Constraints.fixed(room.maxWidth - left + margin, one.height))
+    layout(room.maxWidth, one.height) {
+        one.place(0, 0)
+        two.place(left - margin, 0)
     }
 }
 
@@ -144,23 +162,23 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
                 }
                 Spacer(Modifier.width(18.dp))
                 Surface({ tick(); onPlay() }, Modifier.size(72.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, shape = rememberMorphingShape(if (playing) MaterialShapes.Cookie9Sided else MaterialShapes.Circle), color = scheme.primary, contentColor = scheme.onPrimary) {
-                    Box(contentAlignment = Alignment.Center) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(36.dp)) }
+                    Box(contentAlignment = Alignment.Center) { PopIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(36.dp)) }
                 }
             }
         }
     }
 }
 
-/** Today against the goal, the days in a row, and the week. */
+/** Today against the goal, the days in a row, and the week. Without a height of its own it is as [high] as its place. */
 @Composable
-private fun Days(shelf: Shelf, onStats: () -> Unit, modifier: Modifier, high: Dp = 172.dp) {
+private fun Days(shelf: Shelf, onStats: () -> Unit, modifier: Modifier, high: Dp? = 172.dp) {
     val scheme = MaterialTheme.colorScheme
     val today = LocalDate.now()
     val minutes = shelf.secondsOn(today) / 60
     val goal = shelf.prefs.goalMinutes.coerceAtLeast(1)
     val part by animateFloatAsState((minutes.toFloat() / goal).coerceIn(0f, 1f), MaterialTheme.motionScheme.slowSpatialSpec(), label = "goal")
     val streak = shelf.streak(today)
-    Row(modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).height(high), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).then(if (high != null) Modifier.height(high) else Modifier.fillMaxHeight()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(onStats, Modifier.weight(1f).fillMaxHeight(), shape = corner(32.dp), color = scheme.surfaceContainerHigh) {
             Box(Modifier.clearAndSetSemantics { contentDescription = "$minutes of $goal minutes today. Opens your statistics." }, contentAlignment = Alignment.Center) {
                 CircularWavyProgressIndicator({ part }, Modifier.size(136.dp), color = scheme.primary, trackColor = scheme.secondaryContainer)
@@ -184,7 +202,7 @@ private fun Days(shelf: Shelf, onStats: () -> Unit, modifier: Modifier, high: Dp
                 val most = maxOf(goal * 60L, week.maxOf { shelf.secondsOn(it) })
                 Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "This week: ${span(week.sumOf { shelf.secondsOn(it) } * 1000)}" }, horizontalArrangement = Arrangement.SpaceBetween) {
                     for (d in week) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Canvas(Modifier.size(12.dp, 60.dp)) {
+                        Canvas(Modifier.size(12.dp, if (high == null) 96.dp else 60.dp)) {
                             val r = CornerRadius(size.width / 2)
                             drawRoundRect(scheme.tertiary.copy(alpha = 0.18f), cornerRadius = r)
                             val s = shelf.secondsOn(d)

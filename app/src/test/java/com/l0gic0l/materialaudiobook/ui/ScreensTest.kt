@@ -1,5 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui
 
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertIsDisplayed
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
@@ -99,6 +101,25 @@ class ScreensTest {
     private fun tab(name: String) = rule.onAllNodesWithText(name).onLast().performClick()
 
     @Test fun `first start`() { model.prefs { UiPrefs(dynamicColor = false, reduceMotion = true) }; show(); rule.onNodeWithText("Find your first book").assertExists(); shot("empty") }
+
+    @Test fun `what moves ends in its place`() {
+        fill(UiPrefs(dynamicColor = false))
+        show()
+        tab("Library")
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Pride and Prejudice").onFirst().assertIsDisplayed()
+        shot("library_moving")
+        rule.onNodeWithText("Series").performClick()
+        rule.onNodeWithText("No series yet", substring = true).assertIsDisplayed()
+        shot("library_no_series")
+        rule.onNodeWithText("Books").performClick()
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("Moby Dick, or the Whale"))
+        rule.onAllNodesWithText("Moby Dick, or the Whale").onFirst().performClick()
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("Chapter 9"))
+        // The title of the page has gone, so the bar says it.
+        rule.onAllNodesWithText("Moby Dick, or the Whale").onFirst().assertIsDisplayed()
+        shot("book_scrolled")
+    }
 
     @Test fun `every page`() {
         fill()

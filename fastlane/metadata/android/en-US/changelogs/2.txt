@@ -1,0 +1,4 @@
+- The bar over a book keeps its title and its buttons readable while the page scrolls
+- Unfolded, the first page lines up and shows two rows of books side by side
+- Books rise into place, and play turns into pause with a small spring
+- Friendlier empty pages in the library
