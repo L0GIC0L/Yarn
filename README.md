@@ -22,7 +22,7 @@ Android 8.0 or later. Each build under Actions has the APKs; most phones take `a
 | Jellyfin 10.10 or later | The same, for libraries of the type Books. Files of one folder and album become one book. |
 | LibriVox and the Internet Archive | Search by words, genre and language. Their own torrents can be copied or opened in a torrent client. |
 | Project Gutenberg | 4,840 books read by a computer voice, kept at the Internet Archive. The app says so on each. |
-| Podcasts | Search for books in parts and audio dramas in the directory of Apple, then play from their own feeds. |
+| Podcasts | Search the directory of Apple for shows and audio dramas, then play from their own feeds. |
 | Old radio plays | Serials and dramas from the collection of the Internet Archive. |
 | Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
 | OPDS catalogs | Shows the audiobooks in them. |
