@@ -117,6 +117,18 @@ class ScreensTest {
         shot("youtube")
     }
 
+    @Test fun `computer voices and podcasts on the Discover page`() {
+        fill()
+        model.finds = Finds(Wish(place = Place.GUTENBERG), listOf("The Moon-Voyage" to "Jules Verne", "The Time Machine" to "H. G. Wells", "My Lady's Money" to "Wilkie Collins", "Styles" to "Agatha Christie").map { (t, a) -> Hit(t, t, a, null, origin = Origin.ARCHIVE) }, page = 1, end = true)
+        show()
+        tab("Discover")
+        rule.onNodeWithText("read by a computer voice", substring = true).assertExists()
+        shot("gutenberg")
+        rule.runOnUiThread { model.finds = Finds(Wish(place = Place.PODCASTS), listOf(Hit("a", "The Magnus Archives", "Rusty Quill", null, origin = Origin.FEED, parts = 200), Hit("b", "A long novel in parts", "Somebody", null, origin = Origin.FEED, parts = 41)), page = 1, end = true) }
+        rule.onNodeWithText("Rusty Quill", substring = true).assertExists()
+        shot("podcasts")
+    }
+
     @Test fun `a book without audio asks for files`() {
         fill()
         model.library.add(Book("page", "The Hobbit", "J. R. R. Tolkien", about = "From a page.", origin = Origin.LINK, link = "https://example.com/hobbit"))

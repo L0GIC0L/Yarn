@@ -71,7 +71,7 @@ import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.corner
 
-/** LibriVox and YouTube to search and browse, and the servers the person added. */
+/** LibriVox, YouTube, Project Gutenberg and podcasts to search and browse, and the servers the person added. */
 @Composable
 fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String) -> Unit, onAdd: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
@@ -83,7 +83,7 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
     LaunchedEffect(Unit) { if (model.finds.page == 0 && !model.finds.loading) model.search(model.finds.wish) }
     LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 12 } }.collect { if (it && model.finds.trouble == null) model.searchOn() } }
     PageScaffold("Discover", null, actions = {
-        Box {
+        if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) Box {
             IconButton({ tongues = true }) { Icon(Icons.Rounded.Language, "Language: ${wish.tongue.label}") }
             DropdownMenu(tongues, { tongues = false }, shape = corner(20.dp)) {
                 for (t in Tongue.entries) DropdownMenuItem({ Text(t.label) }, { tongues = false; model.search(wish.copy(tongue = t)) }, trailingIcon = if (t == wish.tongue) ({ Icon(Icons.Rounded.Check, "Chosen") }) else null)
@@ -116,7 +116,7 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
                     }
                 }
             }
-            item("genres", span = { GridItemSpan(maxLineSpan) }) {
+            if (wish.place != Place.GUTENBERG) item("genres", span = { GridItemSpan(maxLineSpan) }) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
                 }
@@ -126,7 +126,10 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
                     FilterChip(wish.free, { model.search(wish.copy(free = !wish.free)) }, { Text("Creative Commons only") }, leadingIcon = if (wish.free) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
                     if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
                 }
-            } else item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
+            }
+            if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
+            if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
+            if (wish.place == Place.LIBRIVOX || wish.place == Place.GUTENBERG) item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
             items(finds.hits, key = { it.id }) { h -> HitTile(h, Modifier.animateItem()) { onBook(model.look(h)) } }
             item("end", span = { GridItemSpan(maxLineSpan) }) {
                 when {
@@ -135,13 +138,16 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
                         LoadingIndicator(Modifier.size(64.dp))
                         if (wish.place == Place.YOUTUBE && finds.page == 0) Text("Asking YouTube. The first time takes a little longer.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
                     }
-                    finds.hits.isEmpty() -> Text("Nothing found. Try fewer words or another language.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    finds.hits.isEmpty() -> Text(if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) "Nothing found. Try fewer words or another language." else "Nothing found. Try fewer words.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun About(words: String) = Text(words, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 internal fun Trouble(words: String, onAgain: () -> Unit) {
@@ -158,7 +164,7 @@ internal fun HitTile(hit: Hit, modifier: Modifier = Modifier, onClick: () -> Uni
         Column {
             Cover(hit.cover, hit.title, hit.author, Modifier.fillMaxWidth(), corner(28.dp))
             Text(hit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
-            Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
+            Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }, "${hit.parts} parts".takeIf { hit.parts > 1 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
         }
     }
 }

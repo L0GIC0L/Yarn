@@ -1,7 +1,7 @@
 # Material Audiobook
 
 An audiobook player for Android in Material You, written in Kotlin with Jetpack Compose and Material 3 Expressive.
-It plays from your own Audiobookshelf or Jellyfin, from thousands of free LibriVox recordings, from nearly any web
+It plays from your own Audiobookshelf or Jellyfin, from thousands of free LibriVox recordings, from podcasts, from nearly any web
 address, and from files on the phone. It lays itself out for phones, foldables and tablets. No ads, no tracking.
 
 <p align="center">
@@ -20,6 +20,8 @@ Android 8.0 or later. Each build under Actions has the APKs; most phones take `a
 | Audiobookshelf | Sign in with name and password, or an API key. Browse, search, stream, download. Your place goes both ways. |
 | Jellyfin 10.10 or later | The same, for libraries of the type Books. Files of one folder and album become one book. |
 | LibriVox and the Internet Archive | Search by words, genre and language. Their own torrents can be copied or opened in a torrent client. |
+| Project Gutenberg | 4,840 books read by a computer voice, kept at the Internet Archive. The app says so on each. |
+| Podcasts | Search for books in parts and audio dramas in the directory of Apple, then play from their own feeds. |
 | Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
 | OPDS catalogs | Shows the audiobooks in them. |
 | Files and folders of the phone | MP3, M4B and others. Every folder becomes a book. |

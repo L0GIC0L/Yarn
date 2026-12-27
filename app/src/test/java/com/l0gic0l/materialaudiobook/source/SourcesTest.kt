@@ -86,8 +86,34 @@ class SourcesTest {
         assertTrue(b.tracks.isEmpty() && "btih" !in b.toString())
     }
 
+    @Test fun `books of Gutenberg say that a computer reads them`() = runBlocking {
+        assertEquals("collection:(gutenberg-audiobooks) AND mediatype:(audio) AND (title:(moon) OR creator:(moon) OR subject:(moon))", Archive.queryOf(Wish("moon", Genre.SCIFI, Tongue.GERMAN, place = Place.GUTENBERG)))
+        page("/advancedsearch.php", """{"response":{"docs":[{"identifier":"moon","title":"The Moon-Voyage","creator":"Verne, Jules, 1828-1905"}]}}""", "application/json")
+        val hit = archive.search(Wish(place = Place.GUTENBERG)).single()
+        assertEquals(listOf("Jules Verne", null, Origin.ARCHIVE), listOf(hit.author, hit.cover, hit.origin))
+        page("/metadata/moon", """{"metadata":{"title":"The Moon-Voyage","creator":"Verne, Jules, 1828-1905","collection":["gutenberg-audiobooks","audio_bookspoetry"]},
+            "files":[{"name":"moon.mp3","format":"VBR MP3","length":"39866.16","source":"original"},{"name":"moon.png","format":"PNG","size":"9","source":"derivative"},{"name":"moon_spectrogram.png","format":"Spectrogram","size":"99","source":"derivative"}]}""", "application/json")
+        val b = archive.book("moon")
+        assertEquals(listOf("Jules Verne", "a computer voice", null, 1), listOf(b.author, b.narrator, b.cover, b.tracks.size))
+        assertEquals("H. G. Wells", Archive.authorOf("Wells, H. G. (Herbert George), 1866-1946"))
+        assertEquals("John Buffa", Archive.authorOf("Buffa, John, -1812"))
+        assertEquals("Anonymous", Archive.authorOf("Anonymous"))
+    }
+
+    @Test fun `podcasts that tell stories are found by their feeds`() = runBlocking {
+        page("/search", """{"resultCount":3,"results":[
+            {"collectionName":"The Magnus Archives","artistName":"Rusty Quill","feedUrl":"https://example.com/magnus","trackCount":200,"artworkUrl600":"https://example.com/a.jpg","genres":["Drama","Podcasts","Fiction"]},
+            {"collectionName":"Stock Talk","feedUrl":"https://example.com/stock","genres":["Business","Podcasts"]},{"collectionName":"No feed","genres":["Fiction"]}]}""", "text/javascript; charset=utf-8")
+        val podcasts = Podcasts(http, root())
+        val hit = podcasts.search(Wish("magnus", Genre.HORROR, place = Place.PODCASTS)).single()
+        assertEquals(Hit(idOf("feed", "https://example.com/magnus"), "The Magnus Archives", "Rusty Quill", null, origin = Origin.FEED, link = "https://example.com/magnus", parts = 200), hit)
+        assertEquals("Horror magnus", asked.last().url.queryParameter("term"))
+        assertEquals("audio drama", Podcasts.termOf(Wish()))
+        assertTrue(podcasts.search(Wish(), 2).isEmpty())
+    }
+
     @Test fun `a search asks for what was wished`() {
-        assertEquals("collection:(librivoxaudio) AND mediatype:(audio) AND (title:(time AND machine) OR creator:(time AND machine) OR subject:(time AND machine)) AND subject:(\"science fiction\") AND language:(ger OR deu OR German)", Archive.queryOf(Wish("time: (machine) OR", Genre.SCIFI, Tongue.GERMAN)))
+        assertEquals("collection:(librivoxaudio) AND mediatype:(audio) AND (title:(time) OR creator:(time) OR subject:(time)) AND (title:(machine) OR creator:(machine) OR subject:(machine)) AND subject:(\"science fiction\") AND language:(ger OR deu OR German)", Archive.queryOf(Wish("time: (machine) OR", Genre.SCIFI, Tongue.GERMAN)))
         page("/advancedsearch.php", """{"response":{"docs":[{"identifier":"a","title":"Emma","creator":["Jane Austen","B"],"runtime":"1:00:00"},{"title":"no id"}]}}""", "application/json")
         val hits = runBlocking { archive.search(Wish()) }
         assertEquals(listOf("a"), hits.map { it.id })

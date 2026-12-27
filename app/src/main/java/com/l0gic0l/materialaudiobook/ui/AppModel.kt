@@ -71,7 +71,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun search(wish: Wish, typing: Boolean = false) {
         searching?.cancel()
         finds = Finds(wish, loading = true)
-        searching = scope.launch { if (typing) delay(if (wish.place == Place.YOUTUBE) 900 else 450); more(wish, 1) }
+        searching = scope.launch { if (typing) delay(if (wish.place == Place.YOUTUBE || wish.place == Place.PODCASTS) 900 else 450); more(wish, 1) }
     }
 
     fun searchOn() {
@@ -82,7 +82,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun more(wish: Wish, page: Int) {
         finds = try {
-            val new = if (wish.place == Place.YOUTUBE) app.youtube.search(wish, page) else app.archive.search(wish, page)
+            val new = when (wish.place) {
+                Place.YOUTUBE -> app.youtube.search(wish, page)
+                Place.PODCASTS -> app.podcasts.search(wish, page)
+                Place.LIBRIVOX, Place.GUTENBERG -> app.archive.search(wish, page)
+            }
             finds.copy(hits = (finds.hits + new).distinctBy { it.id }, page = page, loading = false, end = new.isEmpty(), trouble = null)
         } catch (e: Exception) {
             finds.copy(loading = false, trouble = trouble(e))
@@ -105,7 +109,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         previews[id] = p.copy(trouble = null)
         scope.launch {
             previews[id] = try {
-                val book = if (p.source != null) app.servers.book(p.source, p.hit) else if (p.hit.origin == Origin.YOUTUBE) app.youtube.book(p.hit.link) else app.archive.book(p.hit.id, library.now.prefs.smallFiles)
+                val book = when {
+                    p.source != null -> app.servers.book(p.source, p.hit)
+                    p.hit.origin == Origin.YOUTUBE -> app.youtube.book(p.hit.link)
+                    p.hit.origin == Origin.FEED -> app.links.book(p.hit.link)
+                    else -> app.archive.book(p.hit.id, library.now.prefs.smallFiles)
+                }
                 p.copy(book = book.copy(id = id), trouble = null)
             } catch (e: Exception) {
                 p.copy(trouble = trouble(e))

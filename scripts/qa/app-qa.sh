@@ -46,7 +46,8 @@ server() {
   expect "Emma" --contains
   shot "$name-books"
   tap "Emma" --contains
-  expect "Jane Austen" --contains
+  # The page of the book is there before what is in it. "Listen" is a tab as well.
+  expect "Download"
   tap "Listen" --top
   plays "Emma from $kind"
   sleep 20
@@ -65,6 +66,7 @@ youtube() {
   local answer=""
   tap "Discover"
   tap "YouTube"
+  tap "Clear"
   for _ in $(seq 1 60); do
     dump
     if find_node "LibriVox Audiobooks" --contains >/dev/null; then answer=yes; break; fi
@@ -111,7 +113,7 @@ shot first-start
 tap "Browse LibriVox"
 type_in "Title, author or subject" "time machine wells"
 back
-expect "H. G. Wells" --contains
+expect "G. Wells" --contains
 shot search
 tap "The Time Machine" --contains
 expect "Copy torrent link"
@@ -131,6 +133,29 @@ tap "Add this address"
 expect "Copy torrent link"
 shot pasted
 back
+
+# Books that a computer reads, and podcasts, live.
+found() {
+  tap "Discover"
+  tap "$1"
+  sleep 2
+  tap "Clear"
+  type_in "Title, author or subject" "$2"
+  back
+  expect "$3" --contains
+  shot "$4"
+  tap "$3" --contains
+  expect "Download"
+  shot "$4-book"
+  tap "Listen" --top
+  plays "a book of $1"
+  sleep 5
+  pause
+  tap "Close the player"
+  back
+}
+found "Gutenberg" "moon voyage verne" "Jules Verne" gutenberg
+found "Podcasts" "magnus archives" "Rusty Quill" podcasts
 
 server "Audiobookshelf" 13378 audiobookshelf
 server "Jellyfin" 8096 jellyfin

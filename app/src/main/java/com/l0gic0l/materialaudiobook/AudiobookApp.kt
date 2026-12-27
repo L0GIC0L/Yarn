@@ -17,6 +17,7 @@ import com.l0gic0l.materialaudiobook.source.Device
 import com.l0gic0l.materialaudiobook.source.Folders
 import com.l0gic0l.materialaudiobook.source.Http
 import com.l0gic0l.materialaudiobook.source.Links
+import com.l0gic0l.materialaudiobook.source.Podcasts
 import com.l0gic0l.materialaudiobook.source.Servers
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.widget.PlayerWidget
@@ -36,6 +37,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val library by lazy { Library(Store(filesDir), File(filesDir, "books"), scope, Dispatchers.IO, PhoneVault()) }
     val http by lazy { Http(sources = { library.now.sources }, change = library::changeSource) }
     val archive by lazy { Archive(http) }
+    val podcasts by lazy { Podcasts(http) }
     val youtube by lazy { YouTube(this) }
     val links by lazy { Links(http, archive, youtube, folders) }
     private val folders by lazy { Folders(http) }

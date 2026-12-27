@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** A book as a list of results shows it. */
-data class Hit(val id: String, val title: String, val author: String, val cover: String?, val seconds: Double = 0.0, val origin: Origin = Origin.LIBRIVOX, val link: String = "")
+data class Hit(val id: String, val title: String, val author: String, val cover: String?, val seconds: Double = 0.0, val origin: Origin = Origin.LIBRIVOX, val link: String = "", val parts: Int = 0)
 
 enum class Order(val label: String, internal val by: String) {
     POPULAR("Popular", "downloads desc"), WEEK("This week", "week desc"), NEW("New", "publicdate desc"), TITLE("A to Z", "titleSorter asc")
@@ -33,12 +33,12 @@ enum class Tongue(val label: String, internal val words: String) {
 }
 
 /** Where to look for books. */
-enum class Place(val label: String) { LIBRIVOX("LibriVox"), YOUTUBE("YouTube") }
+enum class Place(val label: String) { LIBRIVOX("LibriVox"), YOUTUBE("YouTube"), GUTENBERG("Gutenberg"), PODCASTS("Podcasts") }
 
 /** What to look for. With [free], YouTube shows only what is under a Creative Commons license. */
 data class Wish(val words: String = "", val genre: Genre? = null, val tongue: Tongue = Tongue.ENGLISH, val order: Order = Order.POPULAR, val place: Place = Place.LIBRIVOX, val free: Boolean = false)
 
-/** The recordings of LibriVox, all in the public domain, which the Internet Archive keeps. */
+/** What the Internet Archive keeps: the recordings of LibriVox, all in the public domain, and the books of Project Gutenberg that a computer reads. */
 class Archive(private val http: Http, private val root: String = "https://archive.org") {
     suspend fun search(wish: Wish, page: Int = 1, rows: Int = 30): List<Hit> {
         val url = "$root/advancedsearch.php".toHttpUrl().newBuilder().addQueryParameter("q", queryOf(wish))
@@ -47,7 +47,9 @@ class Archive(private val http: Http, private val root: String = "https://archiv
         val answer = parse(http.text(url.build().toString())).obj("response") ?: throw Trouble("The Internet Archive gave no answer. Try again.")
         return answer["docs"]?.jsonArray.orEmpty().map { it.jsonObject }.mapNotNull { d ->
             val id = d.words("identifier") ?: return@mapNotNull null
-            Hit(id, cleanTitle(d.words("title") ?: id), d.words("creator").orEmpty(), coverOf(id), secondsOf(d.words("runtime")), link = "$root/details/$id")
+            val spoken = wish.place == Place.GUTENBERG
+            // The Archive's picture of a book without a cover is the shape of its sound.
+            Hit(id, cleanTitle(d.words("title") ?: id), d.words("creator").orEmpty().let { if (spoken) authorOf(it) else it }, if (spoken) null else coverOf(id), secondsOf(d.words("runtime")), if (spoken) Origin.ARCHIVE else Origin.LIBRIVOX, "$root/details/$id")
         }
     }
 
@@ -62,16 +64,17 @@ class Archive(private val http: Http, private val root: String = "https://archiv
         }
         if (tracks.isEmpty()) throw Trouble("There is no audio in that item that can be played.")
         val librivox = "librivoxaudio" in about.list("collection")
-        // The largest picture that came with the recording; the Archive's own is a thumbnail.
-        val picture = files.filter { it.words("name").orEmpty().extension() in setOf("jpg", "jpeg", "png") && it.words("format")?.contains("Thumb") != true && !it.words("name")!!.startsWith("__ia") }.maxByOrNull { it.words("size")?.toLongOrNull() ?: 0 }?.words("name")
+        val spoken = GUTENBERG in about.list("collection")
+        // The largest picture that came with the recording; the Archive's own are thumbnails and drawings of the sound.
+        val picture = files.filter { it.words("name").orEmpty().extension() in setOf("jpg", "jpeg", "png") && it.words("source") != "derivative" && it.words("format")?.contains("Thumb") != true && !it.words("name")!!.startsWith("__ia") }.maxByOrNull { it.words("size")?.toLongOrNull() ?: 0 }?.words("name")
         return Book(
-            id = "ia-$id", title = cleanTitle(about.words("title") ?: id), author = about.list("creator").joinToString(", "),
+            id = "ia-$id", title = cleanTitle(about.words("title") ?: id), author = about.list("creator").joinToString(", ") { if (spoken) authorOf(it) else it },
             about = about.list("description").joinToString("\n\n").plain(),
-            cover = if (picture != null) "$root/download/$id".toHttpUrl().newBuilder().apply { picture.split('/').forEach { addPathSegment(it) } }.build().toString() else coverOf(id),
+            cover = if (picture != null) "$root/download/$id".toHttpUrl().newBuilder().apply { picture.split('/').forEach { addPathSegment(it) } }.build().toString() else if (spoken) null else coverOf(id),
             // The metadata names no magnets, only this file.
             torrent = files.firstOrNull { it.words("format") == "Archive BitTorrent" }?.words("name")?.let { "$root/download/$id".toHttpUrl().newBuilder().addPathSegment(it).build().toString() },
             origin = if (librivox) Origin.LIBRIVOX else Origin.ARCHIVE, link = "$root/details/$id", tracks = tracks,
-            narrator = Regex("(?i)read (?:in \\w+ )?by ([^.\\n<]{3,60})").find(about.list("description").joinToString(" ").plain())?.groupValues?.get(1)?.trim().orEmpty(),
+            narrator = if (spoken) COMPUTER else Regex("(?i)read (?:in \\w+ )?by ([^.\\n<]{3,60})").find(about.list("description").joinToString(" ").plain())?.groupValues?.get(1)?.trim().orEmpty(),
             genres = about.list("subject").flatMap { it.split(';', ',') }.map { it.trim() }.filter { it.isNotEmpty() && it.lowercase() !in DULL }.distinct().take(8),
         )
     }
@@ -79,14 +82,20 @@ class Archive(private val http: Http, private val root: String = "https://archiv
     private fun coverOf(id: String) = "$root/services/img/$id"
 
     companion object {
+        private const val GUTENBERG = "gutenberg-audiobooks"
+        const val COMPUTER = "a computer voice"
         private val DULL = setOf("librivox", "audiobook", "audiobooks", "audio book", "literature")
 
         internal fun queryOf(wish: Wish): String = buildList {
-            add("collection:(librivoxaudio)")
+            val spoken = wish.place == Place.GUTENBERG
+            add("collection:(${if (spoken) GUTENBERG else "librivoxaudio"})")
             add("mediatype:(audio)")
             // What means something to the search engine is taken as a blank.
             val words = wish.words.replace(Regex("[+\\-&|!(){}\\[\\]^\"~*?:\\\\/]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() && it !in setOf("AND", "OR", "NOT", "TO") }
-            if (words.isNotEmpty()) words.joinToString(" AND ").let { add("(title:($it) OR creator:($it) OR subject:($it))") }
+            // Each word may be anywhere, as people type the title and the author together.
+            for (w in words) add("(title:($w) OR creator:($w) OR subject:($w))")
+            // The books of Gutenberg are all in English, and have no subjects there.
+            if (spoken) return@buildList
             wish.genre?.let { add("subject:(${it.words})") }
             if (wish.tongue != Tongue.ANY) add("language:(${wish.tongue.words})")
         }.joinToString(" AND ")
@@ -104,6 +113,13 @@ class Archive(private val http: Http, private val root: String = "https://archiv
 
         /** "Emma (version 2)" stays, "Emma, by Jane Austen | LibriVox" does not need its end. */
         internal fun cleanTitle(title: String) = title.unescaped().replace(Regex("(?i)\\s*[|-]\\s*librivox.*$"), "").trim()
+
+        /** "Wells, H. G. (Herbert George), 1866-1946" is H. G. Wells. */
+        internal fun authorOf(name: String): String {
+            val parts = name.replace(Regex("\\s*\\([^)]*\\)"), "").split(", ").filterNot { p -> p.any { it.isDigit() } }
+            return if (parts.size < 2) parts.joinToString() else "${parts[1]} ${parts[0]}"
+        }
+
         private fun chapterTitle(title: String?, name: String) = title?.unescaped()?.replace(Regex("^\\d{1,3}\\s*[-.:]\\s*(?=\\D)"), "")?.trim()?.ifEmpty { null } ?: nameOf(name)
 
         /** The name of the item in an address of the Internet Archive, or in the page of LibriVox about it. */
