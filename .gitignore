@@ -36,3 +36,6 @@ google-services.json
 
 # Pictures the screen tests take; CI keeps them with each run
 **/src/test/screenshots/
+
+# Python
+__pycache__/

@@ -263,8 +263,8 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
             },
         )),
         SettingPage("about", "About", "Version ${BuildConfig.VERSION_NAME}, licenses", Icons.Rounded.Info, 15f, listOf(group(null) {
-            action("Material Audiobook ${BuildConfig.VERSION_NAME}", "GPL 3", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/material-audiobook") }
-            action("Background sounds", "Who recorded them", Icons.Rounded.Grain) { act.browse("https://github.com/L0GIC0L/material-audiobook/blob/main/docs/SOUNDS.md") }
+            action("Yarn ${BuildConfig.VERSION_NAME}", "GPL 3", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/Yarn") }
+            action("Background sounds", "Who recorded them", Icons.Rounded.Grain) { act.browse("https://github.com/L0GIC0L/Yarn/blob/main/docs/SOUNDS.md") }
             action("Speech models by NVIDIA", "Parakeet, CC BY 4.0; sherpa-onnx, Apache 2.0", Icons.Rounded.Hearing) { act.browse("https://github.com/k2-fsa/sherpa-onnx") }
             action("librivox.org", null, Icons.Rounded.RecordVoiceOver) { act.browse("https://librivox.org") }
             action("archive.org", null, Icons.Rounded.AccountBalance) { act.browse("https://archive.org") }

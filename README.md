@@ -1,4 +1,4 @@
-# Material Audiobook
+# Yarn
 
 An audiobook player for Android in Material You, written in Kotlin with Jetpack Compose and Material 3 Expressive.
 It plays from your own Audiobookshelf or Jellyfin, from thousands of free LibriVox recordings, from podcasts, from nearly any web
@@ -12,7 +12,7 @@ address, and from files on the phone. It lays itself out for phones, foldables a
   <img src="docs/library.jpg" width="19%" alt="The library as a grid of covers">
 </p>
 
-Android 8.0 or later. Each build under Actions has the APKs; most phones take `arm64-v8a`.
+Android 8.0 or later. The APKs are under [Releases](../../releases/latest); most phones take `arm64-v8a`.
 
 ## Where books come from
 
@@ -87,6 +87,11 @@ python3 scripts/qa/servers.py start /tmp/servers
 LIVE_SERVERS=1 ./gradlew testDebugUnitTest --tests '*LiveServersTest'
 python3 scripts/qa/servers.py stop
 ```
+
+## Releasing
+
+Raise `versionName` and `versionCode` in `app/build.gradle.kts`, say what is new in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`,
+and merge to main. GitHub Actions then tests, builds, signs and publishes the version. It needs the signing key as the secret `RELEASE_KEY`.
 
 ## License
 

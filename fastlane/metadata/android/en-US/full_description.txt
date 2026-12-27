@@ -1,0 +1,3 @@
+Yarn plays from your own Audiobookshelf or Jellyfin, from thousands of free LibriVox recordings, from podcasts, from nearly any web address, and from files on the phone.
+
+Every book has its own speed, bookmarks and place. The words can light up as they are said, heard by the phone itself. It lays itself out for phones, foldables and tablets, and works in Android Auto. No ads, no tracking.

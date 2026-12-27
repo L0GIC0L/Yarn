@@ -106,7 +106,7 @@ internal class Jellyfin(private val http: Http) {
         private const val MILLI = 10_000L
 
         fun words(device: String, token: String?): String =
-            listOfNotNull("Client" to "Material Audiobook", "Device" to "Android", "DeviceId" to device, "Version" to "1.0", token?.let { "Token" to it }).joinToString(", ", "MediaBrowser ") { (k, v) -> "$k=\"${URLEncoder.encode(v, "UTF-8").replace("+", "%20")}\"" }
+            listOfNotNull("Client" to "Yarn", "Device" to "Android", "DeviceId" to device, "Version" to "1.0", token?.let { "Token" to it }).joinToString(", ", "MediaBrowser ") { (k, v) -> "$k=\"${URLEncoder.encode(v, "UTF-8").replace("+", "%20")}\"" }
 
         private fun JsonObject.ticks(key: String) = words(key)?.toLongOrNull() ?: 0L
 

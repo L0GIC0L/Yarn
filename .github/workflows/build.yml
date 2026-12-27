@@ -53,14 +53,14 @@ jobs:
         run: |
           ./gradlew assembleRelease -PdebugSigned
           mkdir apk
-          for abi in arm64-v8a armeabi-v7a x86_64; do cp "app/build/outputs/apk/release/app-$abi-release.apk" "apk/material-audiobook-$abi.apk"; done
+          for abi in arm64-v8a armeabi-v7a x86_64; do cp "app/build/outputs/apk/release/app-$abi-release.apk" "apk/yarn-$abi.apk"; done
 
       - uses: actions/upload-artifact@v6
         # The storage of the account can be full, which says nothing about the app.
         continue-on-error: true
         with:
           retention-days: 5
-          name: material-audiobook-apk
+          name: yarn-apk
           path: apk
 
       # What the screen tests saw, and why a test failed.

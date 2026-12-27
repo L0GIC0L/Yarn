@@ -395,7 +395,7 @@ class SourcesTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val key = request.headers["Authorization"].orEmpty()
-                if (!key.startsWith("MediaBrowser Client=\"Material%20Audiobook\", ")) return MockResponse(code = 400)
+                if (!key.startsWith("MediaBrowser Client=\"Yarn\", ")) return MockResponse(code = 400)
                 if (request.url.encodedPath == "/Users/AuthenticateByName") return if (request.body!!.utf8() == """{"Username":"sir","Pw":"secret"}""") MockResponse(body = """{"AccessToken":"T","User":{"Id":"u1"}}""") else MockResponse(code = 401)
                 if ("Token=\"T\"" !in key || request.url.queryParameter("userId") != "u1") return MockResponse(code = 401)
                 if (request.method == "POST") { told += request.url.pathSegments[1] + request.body!!.utf8().replace(Regex(",\"LastPlayedDate.*"), ""); return MockResponse(code = 204) }

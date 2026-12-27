@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives Material Audiobook on a running emulator with adb: finds a book at LibriVox and plays it, pastes an address of
+# Drives Yarn on a running emulator with adb: finds a book at LibriVox and plays it, pastes an address of
 # the Internet Archive, signs in to a real Audiobookshelf and a real Jellyfin, plays from both, and asks them where the
 # person is. Usage: app-qa.sh <apk> <output dir> <phone> [youtube|rest]. Exits 1 if any step failed, or the app crashed or hung.
 # The servers are those of servers.py; the emulator reaches the machine it runs on at 10.0.2.2.

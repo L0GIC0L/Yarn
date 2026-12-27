@@ -26,5 +26,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MaterialAudiobook"
+rootProject.name = "Yarn"
 include(":app")

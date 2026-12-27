@@ -1,0 +1,6 @@
+The first version:
+- Books from Audiobookshelf, Jellyfin, LibriVox, podcasts, web addresses and files on the phone
+- Speed for each book, chapters, bookmarks, a sleep timer and downloads
+- Read along: the words light up as they are said
+- Rain, waves and other sounds behind the book
+- A widget, Android Auto, phones, foldables and tablets
