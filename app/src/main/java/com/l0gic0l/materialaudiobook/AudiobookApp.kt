@@ -19,6 +19,7 @@ import com.l0gic0l.materialaudiobook.source.Http
 import com.l0gic0l.materialaudiobook.source.Links
 import com.l0gic0l.materialaudiobook.source.Podcasts
 import com.l0gic0l.materialaudiobook.source.Servers
+import com.l0gic0l.materialaudiobook.source.Sponsors
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.widget.PlayerWidget
 import com.l0gic0l.materialaudiobook.work.Downloads
@@ -38,6 +39,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val http by lazy { Http(sources = { library.now.sources }, change = library::changeSource) }
     val archive by lazy { Archive(http) }
     val podcasts by lazy { Podcasts(http) }
+    val sponsors by lazy { Sponsors(http) }
     val youtube by lazy { YouTube(this) }
     val links by lazy { Links(http, archive, youtube, folders) }
     private val folders by lazy { Folders(http) }
@@ -45,7 +47,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val device by lazy { Device(this, library::folderOf) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
-        Player(this, library, http.client, youtube, scope).also { p ->
+        Player(this, library, http.client, youtube, sponsors, scope).also { p ->
             // A server of the person's own hears how far they are, for its other apps.
             p.onRest = { book ->
                 val source = library.now.sources.firstOrNull { it.url.isNotEmpty() && book.origin == Origin.SERVER && book.link.startsWith(it.url.trimEnd('/') + "/") }

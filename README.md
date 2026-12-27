@@ -25,7 +25,7 @@ Android 8.0 or later. Each build under Actions has the APKs; most phones take `a
 | Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
 | OPDS catalogs | Shows the audiobooks in them. |
 | Files and folders of the phone | MP3, M4B and others. Every folder becomes a book. |
-| YouTube, through yt-dlp | Search for long readings, with a Creative Commons filter, or paste a link. Plays right away. Download only what you may. |
+| YouTube, through yt-dlp | Search for long readings, with a Creative Commons filter, or paste a link. Plays right away. Finds the other videos of a book in parts, or you choose them, and makes them one book. Download only what you may. |
 
 A page without audio still gives the title, author, description and cover. Then you choose the files that belong to it.
 
@@ -34,6 +34,7 @@ A page without audio still gives the title, author, description and cover. Then 
 - Speed for each book, skip silence, voice boost, chapters, bookmarks with notes.
 - A sleep timer that fades out, stops at the end of a chapter, and starts again when you shake the phone.
 - Goes back a little after a pause: the longer the pause, the further.
+- Skips sponsors and other pieces of YouTube videos, by kind, with a way back. The marks come from [SponsorBlock](https://sponsor.ajay.app), under CC BY-NC-SA 4.0.
 - Keeps the place in every book, with a way back after a jump.
 - Notification, lock screen, headset buttons, Android Auto, a widget and a shortcut.
 - A daily goal, days in a row, and the week at a glance.

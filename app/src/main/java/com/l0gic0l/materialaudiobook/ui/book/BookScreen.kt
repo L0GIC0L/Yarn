@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Bookmark
@@ -81,6 +82,7 @@ import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.part
+import com.l0gic0l.materialaudiobook.source.Parts
 import com.l0gic0l.materialaudiobook.source.Torrents
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.clock
@@ -222,6 +224,7 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
                 FilledTonalButton({ onDownload(book) }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(20.dp)); Text("Download", modifier = Modifier.padding(start = 8.dp)) }
             }
         }
+        if (book.origin == Origin.YOUTUBE && book.tracks.size == 1 && book.tracks[0].page) Others(model, book)
         if (book.origin == Origin.YOUTUBE && !book.onDevice) Text("Download only what you may: your own videos, or those under a free license.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
         val torrent = Torrents.of(book)
         if (torrent != null) TorrentButtons(torrent) { model.tell(it) }
@@ -235,6 +238,18 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             }
         }
     }
+}
+
+/** The other videos of a book that comes in parts. They are looked for at once when the title counts. */
+@Composable
+private fun Others(model: AppModel, book: Book) {
+    val found = model.series[book.id]
+    LaunchedEffect(book.id) { if (found == null && Parts.numbers(book.tracks[0].title).isNotEmpty()) model.findParts(book) }
+    OutlinedButton({ if (found?.parts?.isNotEmpty() == true) model.openGather(found) else model.findParts(book) }, modifier = Modifier.fillMaxWidth().height(52.dp), enabled = found?.searching != true, shapes = ButtonDefaults.shapes()) {
+        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(20.dp))
+        Text(if (found == null || found.trouble != null) "Find the other parts" else if (found.searching) "Looking for the other parts" else "One book of ${found.parts.count { it.on }} parts", modifier = Modifier.padding(start = 8.dp))
+    }
+    found?.trouble?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)) }
 }
 
 /** The Internet Archive's own torrent of an item, for whoever would rather fetch it that way. */

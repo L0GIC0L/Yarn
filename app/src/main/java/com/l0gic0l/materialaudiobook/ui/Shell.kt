@@ -103,6 +103,7 @@ import com.l0gic0l.materialaudiobook.ui.library.LibraryScreen
 import com.l0gic0l.materialaudiobook.ui.listen.ListenScreen
 import com.l0gic0l.materialaudiobook.ui.motion.AnimationSpeed
 import com.l0gic0l.materialaudiobook.ui.motion.BackGestureState
+import com.l0gic0l.materialaudiobook.ui.library.PartsSheet
 import com.l0gic0l.materialaudiobook.ui.motion.ScreenMotion
 import com.l0gic0l.materialaudiobook.ui.motion.notesTouch
 import com.l0gic0l.materialaudiobook.ui.motion.predictiveBack
@@ -170,7 +171,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
         o.link?.let { link = it; adding = true; player = false }
     }
     LaunchedEffect(Unit) {
-        model.told.collect { n -> if (messages.showSnackbar(n.text, n.action, duration = if (n.action == null) SnackbarDuration.Short else SnackbarDuration.Long) == SnackbarResult.ActionPerformed) n.act() }
+        model.told.collect { n -> if (n.until > System.currentTimeMillis() && messages.showSnackbar(n.text, n.action, duration = if (n.action == null) SnackbarDuration.Short else SnackbarDuration.Long) == SnackbarResult.ActionPerformed) n.act() }
     }
     Bars()
 
@@ -197,7 +198,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                             screen("source/{id}", gesture, motion) { e -> SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) nav.popBackStack() } }
                         }
                     }
-                    SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
+                    if (!player) SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
                 }
                 if (wide) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))) { mini() } else {
                     mini()
@@ -206,8 +207,10 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
             }
         }
         PlayerScreen(model, player, onClose = { player = false }, onBook = { id -> player = false; open(id) })
+        if (player) SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         BackHandler(player) { player = false }
     }
+    if (model.gather != null) PartsSheet(model, ::open)
     if (adding) AddSheet(model, link, onClose = { adding = false; link = "" }) { id -> adding = false; link = ""; open(id) }
 }
 

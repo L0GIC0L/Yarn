@@ -2,6 +2,7 @@ package com.l0gic0l.materialaudiobook.source
 
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Origin
+import com.l0gic0l.materialaudiobook.data.SkipKind
 import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.data.SourceKind
 import androidx.test.core.app.ApplicationProvider
@@ -252,6 +253,41 @@ class SourcesTest {
         val list = YouTube.bookOf(parse("""{"id":"p","title":"List","entries":[{"id":"1","title":"One","duration":5},{"id":"2","title":"[Private video]"}]}"""), "u")
         assertEquals(listOf("https://www.youtube.com/watch?v=1"), list.tracks.map { it.url })
         assertTrue(YouTube.knows("https://m.youtube.com/watch?v=1") && !YouTube.knows("https://youtube.com.example.org/"))
+    }
+
+    @Test fun `titles tell which videos make one book, and in which order`() {
+        fun hit(title: String, seconds: Double = 2000.0) = Hit(title, title, "The Essential Reads", null, seconds, Origin.YOUTUBE, "https://www.youtube.com/watch?v=$title")
+        // As the search in a channel gives them.
+        val found = listOf("The Great Gatsby Chapter 1 | Audiobook", "The Great Gatsby Chapter 2 | Audiobook", "The Great Gatsby Chapter 5 | Audiobook", "The Great Gatsby Chapter 4 | Audiobook", "The Great Gatsby by F. Scott Fitzgerald chapter 9 | Audiobook", "The Great Gatsby Chapter 2 | Again", "Lord of the Flies, chapter 6", "The Great Gatsby, all of it").map { hit(it) } + hit("The Great Gatsby Chapter 10. Out now", 30.0)
+        val parts = Parts.of(hit("The Great Gatsby Chapter 3 | Audiobook"), found)
+        assertEquals(listOf(listOf(1), listOf(2), listOf(2), listOf(3), listOf(4), listOf(5), listOf(9)), parts.map { Parts.numbers(it.hit.title) })
+        assertEquals(1, parts.count { !it.on })
+        assertEquals(listOf(6, 7, 8), Parts.missing(parts))
+        assertTrue(Parts.of(hit("The Great Gatsby, all of it"), found).isEmpty())
+        for ((title, numbers) in listOf("Magician - Full Audiobook (2 of 3)" to listOf(2), "Emma (Volume 3) by Jane Austen Vol. 3 of 3" to listOf(3, 3), "Dune Book II, Chapters 4-6" to listOf(2, 4), "Dracula Part Three" to listOf(3), "Dracula 3/12" to listOf(3), "Magic Tree House #3" to listOf(3), "I read 1984" to emptyList(), "Mix of partial parts" to emptyList(), "The Chapter in Civil War" to emptyList()))
+            assertEquals(title, numbers, Parts.numbers(title))
+        assertEquals("Pride & Prejudice (Audiobook with Rain Sounds", Parts.nameOf("Pride & Prejudice (Audiobook with Rain Sounds) Part 3 | ASMR"))
+        assertEquals("Dracula", Parts.nameOf("Chapter 3 - Dracula"))
+        assertTrue(Parts.fits("The Great Gatsby Audiobook", "The Great Gatsby Chapter 3 | Audiobook"))
+        assertTrue(!Parts.fits("Down To Sleep (Audiobooks & Bedtime Stories)", "Pride & Prejudice (Audiobook with Rain Sounds) Part 3"))
+        val b = YouTube.bookOf(parts.filter { it.on }.map { it.hit }, "The Great Gatsby", "")
+        assertEquals(6, b.tracks.size)
+        assertTrue(b.tracks.all { it.page } && b.length == 12_000_000L)
+    }
+
+    @Test fun `SponsorBlock hears the start of a hash and says what to skip`() = runBlocking {
+        val id = "aqz-KE-bpKQ"
+        val page = "https://www.youtube.com/watch?v=$id"
+        val hash = Sponsors.hashOf(id)
+        page("/api/skipSegments/${hash.take(4)}", """[{"videoID":"another","segments":[{"segment":[0,50],"category":"sponsor","actionType":"skip"}]},
+            {"videoID":"$id","segments":[{"segment":[60.5,90],"category":"sponsor","videoDuration":635},{"segment":[90.2,100],"category":"selfpromo","videoDuration":0},{"segment":[10,10.4],"category":"sponsor"},{"segment":[200,220],"category":"sponsor","videoDuration":400}]}]""", "application/json")
+        val sponsors = Sponsors(http, root())
+        assertEquals(listOf(Skip(SkipKind.SPONSOR, 60_500, 100_000)), sponsors.of(page, setOf(SkipKind.SPONSOR, SkipKind.SELF), 635.0))
+        assertEquals("[\"sponsor\",\"selfpromo\"]", asked.last().url.queryParameter("categories"))
+        assertTrue(id !in asked.last().url.toString())
+        assertTrue(sponsors.of("https://youtu.be/unknown1234", setOf(SkipKind.SPONSOR), 0.0).isEmpty())
+        assertTrue(sponsors.of(page, emptySet(), 0.0).isEmpty())
+        assertNull(Sponsors.idIn("https://example.com/watch?v=$id"))
     }
 
     @Test fun `YouTube is searched for long readings`() {

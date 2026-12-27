@@ -35,6 +35,8 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Bookmark
 import com.l0gic0l.materialaudiobook.data.Library
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.source.Skip
+import com.l0gic0l.materialaudiobook.source.Sponsors
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.YouTube
 import java.io.File
@@ -66,7 +68,7 @@ data class Sleep(val left: Long?, val whole: Long)
  * The one player of the app. It remembers where the person is in every book, counts what they listen to and stops when
  * they fall asleep. All of it runs on the main thread.
  */
-class Player(private val context: Context, private val library: Library, client: OkHttpClient, private val youtube: YouTube, private val scope: CoroutineScope) {
+class Player(private val context: Context, private val library: Library, client: OkHttpClient, private val youtube: YouTube, private val sponsors: Sponsors, private val scope: CoroutineScope) {
     private val state = MutableStateFlow(Now())
     val now: StateFlow<Now> = state.asStateFlow()
 
@@ -76,6 +78,10 @@ class Player(private val context: Context, private val library: Library, client:
     private val telling = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** What the person has to know. */
     val messages = telling.asSharedFlow()
+
+    private val dodging = MutableSharedFlow<Skip>(extraBufferCapacity = 4)
+    /** What SponsorBlock had the player skip just now. */
+    val dodged = dodging.asSharedFlow()
 
     /** Called with a book whenever its place is worth telling others: every minute, on a pause and at its end. */
     var onRest: (Book) -> Unit = {}
@@ -392,11 +398,44 @@ class Player(private val context: Context, private val library: Library, client:
                     // For whoever goes on at another device while this one still plays, or has run out of power.
                     if (n % 120 == 0) book?.let(onRest)
                     nod(passed)
+                    dodge()
                 }
             } finally {
                 if (unsaved >= 1000) library.listened(unsaved / 1000)
             }
         }
+    }
+
+    /** The video whose pieces to skip are in [skips], and which of them the person wants to hear. */
+    private var skipsOf = ""
+    private var skips = emptyList<Skip>()
+    private val heard = HashSet<Pair<String, Skip>>()
+
+    /** Jumps over the pieces of a video that nobody comes for. */
+    private fun dodge() {
+        val track = loaded?.tracks?.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.page } ?: return
+        val kinds = library.now.prefs.skips
+        val key = "${track.url} $kinds"
+        if (key != skipsOf) {
+            skipsOf = key
+            skips = emptyList()
+            // Without an answer the video plays whole.
+            scope.launch { runCatching { sponsors.of(track.url, kinds, track.seconds) }.onSuccess { if (skipsOf == key) skips = it } }
+            return
+        }
+        val at = exo.currentPosition
+        val s = skips.firstOrNull { at >= it.from && at < it.to - 500 && (track.url to it) !in heard } ?: return
+        val length = exo.duration
+        exo.seekTo(if (length != C.TIME_UNSET) s.to.coerceAtMost(length) else s.to)
+        dodging.tryEmit(s)
+    }
+
+    /** Goes back to a piece that was skipped, and plays it from now on. */
+    fun hear(skip: Skip) {
+        val url = loaded?.tracks?.getOrNull(exo.currentMediaItemIndex)?.url ?: return
+        if (skip !in skips) return
+        heard += url to skip
+        exo.seekTo(skip.from)
     }
 
     /** Lets the sleep timer run on by [passed] ms. */

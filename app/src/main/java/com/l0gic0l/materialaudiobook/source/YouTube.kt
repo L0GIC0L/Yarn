@@ -62,12 +62,42 @@ class YouTube(private val context: Context) {
     /** Long videos that fit [wish]. Before anyone has typed, readings of LibriVox, which are in the public domain. */
     suspend fun search(wish: Wish, page: Int = 1): List<Hit> {
         prepare()
-        val request = ask(searchOf(wish)).addOption("-J").addOption("--flat-playlist").addOption("--playlist-items", "${(page - 1) * PAGE + 1}-${page * PAGE}")
-        return hitsOf(answer(request))
+        return hitsOf(answer(flat(searchOf(wish)).addOption("--playlist-items", "${(page - 1) * PAGE + 1}-${page * PAGE}")).also(::note))
     }
 
     /** YouTube's player is a puzzle that takes a phone many seconds, so its solution is kept. Without a folder for it, it would be solved each time. */
     private fun ask(url: String) = YoutubeDLRequest(url).addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path).addOption("--no-warnings").addOption("--socket-timeout", "20").addOption("--extractor-retries", "1")
+
+    /** The channel of each video seen so far, by its page. */
+    private val channels = ConcurrentHashMap<String, String>()
+    private fun note(j: JsonObject) {
+        for (e in j.arr("entries").mapNotNull { it as? JsonObject } + j) { val id = e.words("id"); val c = e.words("channel_id"); if (id != null && c != null) channels["https://www.youtube.com/watch?v=$id"] = c }
+    }
+
+    /**
+     * The other parts of the book that [seed] is a part of: from a playlist of its channel that has the video in it and
+     * fits by name, or else from the videos of the channel whose titles differ in their number only.
+     */
+    suspend fun parts(seed: Hit): List<Part> {
+        prepare()
+        if (channels[seed.link] == null) note(answer(flat(seed.link).addOption("--ignore-no-formats-error")))
+        val channel = channels[seed.link] ?: return emptyList()
+        val name = Parts.nameOf(seed.title)
+        val found = answer(flat("https://www.youtube.com/channel/$channel/search".toHttpUrl().newBuilder().addQueryParameter("query", name).build().toString()).addOption("--playlist-items", "1-60"))
+        note(found)
+        val lists = found.arr("entries").mapNotNull { it as? JsonObject }.filter { "list=" in it.words("url").orEmpty() && Parts.fits(it.words("title").orEmpty(), seed.title) }
+        for (l in lists.take(2)) {
+            val videos = hitsOf(answer(flat(l.words("url")!!)))
+            if (videos.size > 1 && videos.any { it.id == seed.id }) {
+                // The channel knows its order, but some add the newest on top.
+                val numbered = videos.map { Parts.numbers(it.title) }
+                return (if (numbered.all { it.isNotEmpty() } && numbered.distinct().size == videos.size) Parts.sorted(videos) else videos).map { Part(it) }
+            }
+        }
+        return Parts.of(seed, hitsOf(found))
+    }
+
+    private fun flat(url: String) = ask(url).addOption("-J").addOption("--flat-playlist")
 
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {
         val start = System.currentTimeMillis()
@@ -98,7 +128,8 @@ class YouTube(private val context: Context) {
     /** What a video or a playlist holds. */
     suspend fun book(url: String): Book {
         prepare()
-        val j = answer(ask(url).addOption("-J").addOption("--flat-playlist").addOption("-f", SOUND).addOption("--ignore-no-formats-error"))
+        val j = answer(flat(url).addOption("-f", SOUND).addOption("--ignore-no-formats-error"))
+        note(j)
         val book = bookOf(j, url)
         // The answer about one video already says where its sound is, which saves asking again when it is played.
         if (book.tracks.size == 1 && j.words("url")?.startsWith("https") == true) runCatching { sounds[book.tracks[0].url] = soundOf(j, System.currentTimeMillis()) }
@@ -165,6 +196,12 @@ class YouTube(private val context: Context) {
         }
 
         private fun pictureOf(all: List<JsonElement>): String? = all.mapNotNull { it as? JsonObject }.maxByOrNull { it.words("width")?.toIntOrNull() ?: 0 }?.words("url")
+
+        /** One book of several videos, in the order of [parts]. */
+        fun bookOf(parts: List<Hit>, title: String, author: String) = Book(
+            id = idOf("yt", parts.joinToString { it.link }), title = title, author = author, cover = parts.first().cover, origin = Origin.YOUTUBE, link = parts.first().link,
+            tracks = parts.map { Track(it.title, it.link, it.seconds, page = true) },
+        )
 
         internal fun bookOf(j: JsonObject, url: String): Book {
             val entries = j.arr("entries").mapNotNull { it as? JsonObject }

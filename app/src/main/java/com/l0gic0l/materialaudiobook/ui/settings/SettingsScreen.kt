@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InvertColors
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Update
@@ -55,6 +57,7 @@ import com.l0gic0l.materialaudiobook.data.MotionSpeed
 import com.l0gic0l.materialaudiobook.data.MotionStyle
 import com.l0gic0l.materialaudiobook.data.PaletteStyle
 import com.l0gic0l.materialaudiobook.data.ScreenTransition
+import com.l0gic0l.materialaudiobook.data.SkipKind
 import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.components.PageColumn
@@ -94,6 +97,11 @@ fun SettingsScreen(model: AppModel) {
                 { SwitchRow("Delete finished books", "The download only. The book stays in the library.", Icons.Rounded.AutoDelete, p.deleteFinished) { v -> change { copy(deleteFinished = v) } } },
                 { SwitchRow("Smaller files", "From LibriVox, 64 instead of 128 kbit/s", Icons.Rounded.SdStorage, p.smallFiles) { v -> change { copy(smallFiles = v) } } },
                 { ActionRow("Update yt-dlp", "The part that fetches audio from YouTube. It checks every week by itself.", Icons.Rounded.Update, model::updateYouTube) },
+            )
+            Section(
+                "Skip in YouTube videos",
+                *SkipKind.entries.map { k -> (@Composable { SwitchRow(k.label, k.about, Icons.Rounded.SkipNext, k in p.skips) { v -> change { copy(skips = if (v) skips + k else skips - k) } } }) }.toTypedArray(),
+                { ActionRow("Marked by the people of SponsorBlock", "sponsor.ajay.app, CC BY-NC-SA 4.0. It learns only the start of a code that many videos share.", Icons.Rounded.Groups) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://sponsor.ajay.app".toUri())) } } },
             )
             Section(
                 "Look",

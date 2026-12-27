@@ -26,6 +26,8 @@ import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.data.UiPrefs
 import com.l0gic0l.materialaudiobook.source.Hit
+import com.l0gic0l.materialaudiobook.ui.library.PartsPage
+import com.l0gic0l.materialaudiobook.source.Part
 import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.source.Wish
 import com.l0gic0l.materialaudiobook.ui.adaptive.Fold
@@ -115,6 +117,37 @@ class ScreensTest {
         tab("Discover")
         rule.onNodeWithText("Creative Commons only").assertExists()
         shot("youtube")
+    }
+
+    @Test fun `several videos become one book`() {
+        fill()
+        fun hit(n: Int) = Hit("v$n", "The Great Gatsby Chapter $n | Audiobook", "The Essential Reads", null, 1500.0 + n * 60, Origin.YOUTUBE, "https://www.youtube.com/watch?v=v$n")
+        model.finds = Finds(Wish(place = Place.YOUTUBE), listOf(hit(2), hit(1), hit(4), hit(3)), page = 1, end = true)
+        show()
+        tab("Discover")
+        rule.onNodeWithText("Choose parts").performClick()
+        for (n in listOf(2, 1)) rule.onAllNodesWithText("Gatsby Chapter $n", substring = true).onLast().performClick()
+        rule.onNodeWithText("2 chosen").assertExists()
+        rule.runOnUiThread { model.pick(hit(4)) }
+        rule.onNodeWithText("3 chosen").assertExists()
+        shot("choose_parts")
+        rule.onNodeWithText("One book").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("v1", "v2", "v4"), model.gather!!.parts.map { it.hit.id })
+        model.movePart(0, 1)
+        val id = model.finishGather()!!
+        val b = model.library.now.book(id)!!
+        assertEquals("The Great Gatsby", b.title)
+        assertEquals(listOf("v2", "v1", "v4"), b.tracks.map { it.url.substringAfter("v=") })
+    }
+
+    @Test fun `parts are checked before they are one book`() {
+        fill()
+        val g = Gather("The Great Gatsby", "The Essential Reads", listOf(1, 2, 4, 5, 6).map { n -> Part(Hit("v$n", "The Great Gatsby Chapter $n | Audiobook", "The Essential Reads", null, 1500.0 + n * 60, Origin.YOUTUBE), n != 6) })
+        rule.setContent { AudiobookTheme(model.library.now.prefs) { Surface { PartsPage(model, g) { } } } }
+        rule.onNodeWithText("One book of 4 parts").assertExists()
+        rule.onNodeWithText("Not found: 3").assertExists()
+        shot("parts")
     }
 
     @Test fun `computer voices and podcasts on the Discover page`() {

@@ -44,9 +44,22 @@ data class UiPrefs(
     val downloadOnAdd: Boolean = false,
     val deleteFinished: Boolean = false,
     val smallFiles: Boolean = false,
+    /** What SponsorBlock may skip in videos. */
+    val skips: Set<SkipKind> = setOf(SkipKind.SPONSOR, SkipKind.SELF, SkipKind.ASK),
 
     val sort: ShelfSort = ShelfSort.RECENT,
     val grid: Boolean = true,
 ) {
     val accentHue: Float get() = if (accent == AccentColor.CUSTOM) customHue else accent.hueShift
+}
+
+/** The kinds of pieces SponsorBlock knows, by its own [id]. [done] is what the app says when it has skipped one. */
+enum class SkipKind(val id: String, val label: String, val about: String, val done: String) {
+    SPONSOR("sponsor", "Sponsors", "Paid advertisements", "Skipped a sponsor"),
+    SELF("selfpromo", "Self-promotion", "Merchandise, donations, other channels", "Skipped self-promotion"),
+    ASK("interaction", "Reminders", "To like, subscribe or comment", "Skipped a reminder"),
+    INTRO("intro", "Intros", "Openings without content", "Skipped an intro"),
+    OUTRO("outro", "Credits", "End cards and closing words", "Skipped the credits"),
+    RECAP("preview", "Previews and recaps", "What comes, or has been, elsewhere in the series", "Skipped a recap"),
+    FILLER("filler", "Off-topic talk", "Jokes and asides. Can cut into a story.", "Skipped off-topic talk"),
 }

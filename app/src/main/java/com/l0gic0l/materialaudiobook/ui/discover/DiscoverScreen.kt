@@ -1,5 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui.discover
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -48,14 +51,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.source.Genre
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Order
@@ -91,7 +98,8 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
         }
         IconButton(onAdd) { Icon(Icons.Rounded.Add, "Add a book") }
     }) { inside ->
-        LazyVerticalGrid(GridCells.Adaptive(156.dp), inside.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(inside.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (model.picked != null) 110.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item("place", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Place.entries.map { it.label }, wish.place.ordinal) { model.search(wish.copy(place = Place.entries[it])) } }
             item("search", span = { GridItemSpan(maxLineSpan) }) {
                 TextField(
@@ -123,14 +131,20 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
             }
             if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
                 Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(wish.free, { model.search(wish.copy(free = !wish.free)) }, { Text("Creative Commons only") }, leadingIcon = if (wish.free) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
+                    FilterChip(model.picked != null, { if (model.picked == null) model.startPicking() else model.stopPicking() }, { Text("Choose parts") }, leadingIcon = if (model.picked != null) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
+                    }
                     if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
                 }
             }
             if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
             if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
             if (wish.place == Place.LIBRIVOX || wish.place == Place.GUTENBERG) item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
-            items(finds.hits, key = { it.id }) { h -> HitTile(h, Modifier.animateItem()) { onBook(model.look(h)) } }
+            items(finds.hits, key = { it.id }) { h -> 
+                val picked = model.picked
+                HitTile(h, Modifier.animateItem(), number = picked?.let { it.indexOf(h) + 1 }, onHold = if (h.origin == Origin.YOUTUBE) ({ model.pick(h) }) else null) { if (picked != null && h.origin == Origin.YOUTUBE) model.pick(h) else onBook(model.look(h)) }
+            }
             item("end", span = { GridItemSpan(maxLineSpan) }) {
                 when {
                     finds.trouble != null -> Trouble(finds.trouble) { if (finds.page == 0) model.search(wish) else model.searchOn() }
@@ -142,6 +156,20 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
                     finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
                 }
             }
+        }
+        model.picked?.let { PickBar(it.size, model::stopPicking, model::gatherPicked, Modifier.align(Alignment.BottomCenter)) }
+        }
+    }
+}
+
+/** What to do with the videos that were chosen as parts. */
+@Composable
+private fun PickBar(count: Int, onStop: () -> Unit, onDone: () -> Unit, modifier: Modifier) {
+    Surface(modifier.padding(16.dp).fillMaxWidth(), shape = corner(28.dp), color = MaterialTheme.colorScheme.tertiaryContainer, shadowElevation = 6.dp) {
+        Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onStop) { Icon(Icons.Rounded.Close, "Stop choosing") }
+            Text(if (count == 0) "Touch the parts of one book" else "$count chosen", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
+            Button(onDone, enabled = count > 0) { Text("One book") }
         }
     }
 }
@@ -158,11 +186,15 @@ internal fun Trouble(words: String, onAgain: () -> Unit) {
 }
 
 @Composable
-internal fun HitTile(hit: Hit, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun HitTile(hit: Hit, modifier: Modifier = Modifier, number: Int? = null, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    Surface(onClick, modifier.pressScale(press), shape = corner(28.dp), color = Color.Transparent, interactionSource = press) {
+    val chosen = number != null && number > 0
+    Surface(modifier.pressScale(press).clip(corner(28.dp)).combinedClickable(press, LocalIndication.current, onLongClickLabel = if (onHold != null) "Choose as a part" else null, onLongClick = onHold, onClick = onClick).semantics { if (number != null) selected = chosen }, shape = corner(28.dp), color = if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
         Column {
-            Cover(hit.cover, hit.title, hit.author, Modifier.fillMaxWidth(), corner(28.dp))
+            Box {
+                Cover(hit.cover, hit.title, hit.author, Modifier.fillMaxWidth(), corner(28.dp))
+                if (number != null) Surface(Modifier.align(Alignment.TopEnd).padding(10.dp).size(34.dp), shape = corner(17.dp), color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)) { Box(contentAlignment = Alignment.Center) { if (chosen) Text("$number", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) } }
+            }
             Text(hit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp))
             Text(listOfNotNull(hit.author.ifEmpty { null }, span((hit.seconds * 1000).toLong()).takeIf { hit.seconds > 0 }, "${hit.parts} parts".takeIf { hit.parts > 1 }).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
         }

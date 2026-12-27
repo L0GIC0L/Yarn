@@ -18,10 +18,13 @@ import com.l0gic0l.materialaudiobook.data.UiPrefs
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Leaf
 import com.l0gic0l.materialaudiobook.source.Links
+import com.l0gic0l.materialaudiobook.source.Part
+import com.l0gic0l.materialaudiobook.source.Parts
 import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.source.Locked
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.Wish
+import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.source.idOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,10 +37,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Something to tell the person, and what they can do about it. */
-class Notice(val text: String, val action: String? = null, val act: () -> Unit = {})
+class Notice(val text: String, val action: String? = null, val until: Long = Long.MAX_VALUE, val act: () -> Unit = {})
 
 /** A book that is looked at without being in the library. */
 data class Preview(val hit: Hit, val source: Source? = null, val book: Book? = null, val trouble: String? = null)
+
+/** A book that is being put together from several videos. */
+data class Gather(val title: String = "", val author: String = "", val parts: List<Part> = emptyList(), val searching: Boolean = false, val trouble: String? = null)
 
 /** What a search has found so far. */
 data class Finds(val wish: Wish = Wish(), val hits: List<Hit> = emptyList(), val page: Int = 0, val loading: Boolean = false, val end: Boolean = false, val trouble: String? = null)
@@ -50,10 +56,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val notices = Channel<Notice>(Channel.BUFFERED)
     val told = notices.receiveAsFlow()
-    fun tell(text: String, action: String? = null, act: () -> Unit = {}) { notices.trySend(Notice(text, action, act)) }
+    fun tell(text: String, action: String? = null, until: Long = Long.MAX_VALUE, act: () -> Unit = {}) { notices.trySend(Notice(text, action, until, act)) }
 
     init {
-        viewModelScope.launch { player.messages.collect { tell(it, "Try again", player::again) } }
+        viewModelScope.launch { player.messages.collect { tell(it, "Try again", act = player::again) } }
+        // Whoever looks at the app much later does not care any more.
+        viewModelScope.launch { player.dodged.collect { s -> tell(s.kind.done, "Undo", System.currentTimeMillis() + 10_000) { player.hear(s) } } }
     }
 
     private val scope get() = viewModelScope
@@ -120,6 +128,63 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 p.copy(trouble = trouble(e))
             }
         }
+    }
+
+    // Books in several videos
+
+    var gather by mutableStateOf<Gather?>(null)
+        internal set
+
+    /** The videos chosen so far, in that order; null while none are being chosen. */
+    var picked by mutableStateOf<List<Hit>?>(null)
+        internal set
+    fun pick(hit: Hit) { picked = picked.orEmpty().let { if (hit in it) it - hit else it + hit } }
+    fun startPicking() { picked = emptyList() }
+    fun stopPicking() { picked = null }
+    fun gatherPicked() {
+        val all = picked.orEmpty()
+        if (all.isEmpty()) return
+        // Titles that count tell the order better than the order of the touches.
+        val sorted = if (all.map { Parts.numbers(it.title) }.let { n -> n.all { it.isNotEmpty() } && n.distinct().size == n.size }) Parts.sorted(all) else all
+        gather = Gather(titleOf(sorted), sorted[0].author, sorted.map { Part(it) })
+    }
+
+    private fun titleOf(parts: List<Hit>) = Parts.nameOf(parts[0].title).ifEmpty { parts[0].title }
+
+    /** What was found to go with a video, by the id of its page. */
+    val series = mutableStateMapOf<String, Gather>()
+
+    /** Looks for the other parts of the book that the video [book] is a part of. */
+    fun findParts(book: Book, id: String = book.id) {
+        if (series[id]?.searching == true || series[id]?.parts?.isNotEmpty() == true) return
+        val track = book.tracks.singleOrNull()?.takeIf { it.page } ?: return
+        val seed = Hit(idOf("yt", track.url.substringAfter("v=").substringBefore('&')), track.title, book.author, book.cover, track.seconds, Origin.YOUTUBE, track.url)
+        series[id] = Gather(searching = true)
+        scope.launch {
+            series[id] = try {
+                val parts = app.youtube.parts(seed)
+                if (parts.count { it.on } < 2) Gather(trouble = "Found no other parts on that channel. To choose them yourself, hold a video on Discover, then touch the others.") else Gather(titleOf(listOf(seed)), book.author, parts)
+            } catch (e: Exception) {
+                Gather(trouble = trouble(e))
+            }
+        }
+    }
+
+    fun openGather(found: Gather) { gather = found }
+    fun closeGather() { gather = null }
+    fun changeGather(change: Gather.() -> Gather) { gather = gather?.change() }
+    fun movePart(at: Int, step: Int) = changeGather { if (at + step !in parts.indices) this else copy(parts = parts.toMutableList().apply { add(at + step, removeAt(at)) }) }
+
+    /** Makes one book of the parts that are taken, and gives its id. */
+    fun finishGather(): String? {
+        val g = gather ?: return null
+        val parts = g.parts.filter { it.on }.map { it.hit }.ifEmpty { return null }
+        val book = YouTube.bookOf(parts, g.title.trim().ifEmpty { titleOf(parts) }, g.author.trim())
+        add(book)
+        gather = null
+        picked = null
+        tell("Added ${book.title}")
+        return book.id
     }
 
     // The library

@@ -23,6 +23,9 @@ import okhttp3.Response
 /** Something that went wrong, in words for the person. */
 open class Trouble(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+/** The server said no, with the number [code]. */
+class Refused(val code: Int, message: String) : Trouble(message)
+
 /** The server at [url] wants to know who is asking. */
 class Locked(val url: String) : Trouble("That server wants a name and a password.")
 
@@ -120,7 +123,7 @@ class Http(base: OkHttpClient = OkHttpClient(), private val sources: () -> List<
     }
 
     private suspend fun <T> call(request: Request, read: (Response) -> T): T = try {
-        client.newCall(request).await().use { r -> if (r.isSuccessful) read(r) else if (r.code == 401) throw Locked(request.url.toString()) else throw Trouble(wordsFor(r.code)) }
+        client.newCall(request).await().use { r -> if (r.isSuccessful) read(r) else if (r.code == 401) throw Locked(request.url.toString()) else throw Refused(r.code, wordsFor(r.code)) }
     } catch (e: Trouble) {
         throw e
     } catch (e: IOException) {
