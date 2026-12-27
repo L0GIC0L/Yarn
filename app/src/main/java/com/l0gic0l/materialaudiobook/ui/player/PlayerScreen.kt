@@ -219,7 +219,12 @@ private fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, onB
         }
         when (room) {
             Room.TABLETOP -> HingeSplit(false, currentFold().hinge, first = picture, second = { controls(it) })
-            Room.BOOK -> HingeSplit(true, currentFold().hinge, first = picture, second = { controls(it) })
+            Room.BOOK, Room.PAIR -> HingeSplit(true, currentFold().hinge, first = picture, second = { m ->
+                BoxWithConstraints(m) {
+                    if (maxHeight < 620.dp || book.chapters.size < 2) controls(Modifier.fillMaxSize())
+                    else Column { controls(Modifier.fillMaxWidth()); Box(Modifier.weight(1f)) { Chapters(model, book, spot) { } } }
+                }
+            })
             Room.PHONE -> { picture(Modifier.weight(1f).fillMaxWidth()); controls(Modifier.fillMaxWidth()) }
             else -> Row(Modifier.weight(1f)) { picture(Modifier.weight(1f).fillMaxHeight()); controls(Modifier.weight(1.1f).fillMaxHeight()) }
         }

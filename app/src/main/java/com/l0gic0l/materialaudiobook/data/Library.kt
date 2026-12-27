@@ -45,6 +45,9 @@ data class Shelf(
         return books.firstOrNull { it.title.contains(q, ignoreCase = true) } ?: books.firstOrNull { it.author.contains(q, ignoreCase = true) } ?: current.firstOrNull()
     }
 
+    /** The collections there are, by name. */
+    val collections: List<String> get() = books.flatMap { it.shelves }.distinct().sortedBy { it.lowercase() }
+
     fun secondsOn(day: LocalDate): Long = days[day.toString()] ?: 0
 
     /** Days in a row with some listening, up to [today]. Today counts once there is any, and breaks nothing before that. */
@@ -93,6 +96,16 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
     }
 
     fun change(id: String, change: Book.() -> Book) = shelf.update { s -> s.copy(books = s.books.map { if (it.id == id) it.change() else it }) }
+
+    /** Splits the track at [url] into [chapters], in every book that has it whole. */
+    fun split(url: String, chapters: List<Chapter>) {
+        if (chapters.size < 2) return
+        for (b in now.books) if (b.tracks.any { it.url == url }) change(b.id) {
+            val at = tracks.indexOfFirst { it.url == url }
+            if (at < 0 || marks.any { it.track == at }) this else copy(marks = (marks + chapters.map { it.copy(track = at) }).sortedWith(compareBy({ it.track }, { it.at })))
+        }
+    }
+
     fun changeTrack(id: String, track: Int, change: Track.() -> Track) = change(id) { copy(tracks = tracks.mapIndexed { i, t -> if (i == track) t.change() else t }) }
     fun progress(id: String, change: Progress.() -> Progress) = shelf.update { s -> s.copy(progress = s.progress + (id to (s.progress[id] ?: Progress()).change())) }
 
@@ -149,7 +162,7 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
         runCatching { store.write(PROGRESS, progress, s.progress); store.write(DAYS, days, s.days) }
     }
 
-    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { it.bare() }, progress, days, prefs.copy(folder = ""), sources.map { it.copy(token = "", user = "", renew = "", device = "") })) }
+    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { it.bare() }, progress, days, prefs.copy(folder = "", backupTo = "", backupTrouble = "", backedUp = 0), sources.map { it.copy(token = "", user = "", renew = "", device = "") })) }
 
     /** Adds what is in a backup. Where both know a book, the one heard last wins. */
     fun restore(text: String): Int {
@@ -160,8 +173,8 @@ class Library(private val store: Store, val folder: File, private val scope: Cor
                 books = s.books + b.books.filter { it.id !in known },
                 progress = (s.progress.keys + b.progress.keys).associateWith { id -> listOfNotNull(s.progress[id], b.progress[id]).maxBy { it.heard } },
                 days = (s.days.keys + b.days.keys).associateWith { maxOf(s.days[it] ?: 0, b.days[it] ?: 0) },
-                // The folder of another phone means nothing here.
-                prefs = b.prefs.copy(folder = s.prefs.folder),
+                // The folders of another phone mean nothing here.
+                prefs = b.prefs.copy(folder = s.prefs.folder, backupTo = s.prefs.backupTo, backupTrouble = s.prefs.backupTrouble, backedUp = s.prefs.backedUp),
                 sources = s.sources + b.sources.filter { n -> s.sources.none { it.id == n.id } },
             )
         }
@@ -189,7 +202,7 @@ private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file
 /** This book with the tracks of [new], which may have more of them. What is known about a track that stays is kept. */
 private fun Book.renewed(new: Book): Book {
     val old = tracks.associateBy { it.url }
-    return new.copy(added = added, folder = folder, marks = new.marks.ifEmpty { if (tracks.map { it.url } == new.tracks.map { it.url }) marks else emptyList() }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
+    return new.copy(added = added, folder = folder, shelves = shelves, cover = cover?.takeIf { it.startsWith("/") } ?: new.cover, marks = new.marks.ifEmpty { val at = new.tracks.withIndex().associate { (i, t) -> t.url to i }; marks.mapNotNull { m -> tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }.sortedWith(compareBy({ it.track }, { it.at })) }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
 }
 
 /** Where tracks moved, because a feed put new ones in front, places in the book move with them. */
@@ -197,7 +210,7 @@ private fun Map<String, Progress>.moved(old: Book, new: Book): Map<String, Progr
     val p = this[old.id] ?: return this
     val to = new.tracks.withIndex().associate { (i, t) -> t.url to i }
     fun Spot.moved() = old.tracks.getOrNull(track)?.let { to[it.url] }?.let { copy(track = it) } ?: Spot(track.coerceIn(0, (new.tracks.size - 1).coerceAtLeast(0)), at)
-    return this + (old.id to p.copy(spot = p.spot.moved(), bookmarks = p.bookmarks.map { it.copy(spot = it.spot.moved()) }))
+    return this + (old.id to p.copy(spot = p.spot.moved(), bookmarks = p.bookmarks.map { it.copy(spot = it.spot.moved()) }, trail = p.trail.map { it.copy(spot = it.spot.moved()) }))
 }
 
 private fun Source.secrets(change: (String) -> String) = copy(token = if (token.isEmpty()) "" else change(token), renew = if (renew.isEmpty()) "" else change(renew))

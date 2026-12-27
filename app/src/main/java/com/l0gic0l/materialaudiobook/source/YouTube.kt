@@ -1,9 +1,9 @@
 package com.l0gic0l.materialaudiobook.source
 
 import android.content.Context
-import android.util.Log
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Chapter
+import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Track
 import com.yausername.youtubedl_android.YoutubeDL
@@ -28,6 +28,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Audio from YouTube, through yt-dlp. It is unpacked the first time it is needed and brings itself up to date. */
 class YouTube(private val context: Context) {
+    /** Hears of the chapters of a video, by its page, whenever YouTube has told them. */
+    var onChapters: (String, List<Chapter>) -> Unit = { _, _ -> }
+
     private val gate = Mutex()
     private var ready = false
     private val prefs by lazy { context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE) }
@@ -121,7 +124,7 @@ class YouTube(private val context: Context) {
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {
         val start = System.currentTimeMillis()
         val said = withTimeoutOrNull(LIMIT) { run(request, UUID.randomUUID().toString()) { } } ?: throw Trouble("YouTube did not answer in time. Try again.")
-        Log.i(TAG, "yt-dlp answered after ${System.currentTimeMillis() - start} ms")
+        Journal.note(TAG, "yt-dlp answered after ${System.currentTimeMillis() - start} ms")
         return withContext(Dispatchers.Default) { parse(said.substring(said.indexOf('{').coerceAtLeast(0))) }
     }
 
@@ -134,7 +137,9 @@ class YouTube(private val context: Context) {
         val known = sounds[url]?.takeIf { it.until > System.currentTimeMillis() }
         val sound = known ?: run {
             prepare()
-            soundOf(answer(ask(url).addOption("-J").addOption("-f", SOUND).addOption("--no-playlist")), System.currentTimeMillis()).also { sounds[url] = it }
+            val j = answer(ask(url).addOption("-J").addOption("-f", SOUND).addOption("--no-playlist"))
+            onChapters(url, chaptersOf(j))
+            soundOf(j, System.currentTimeMillis()).also { sounds[url] = it }
         }
         // YouTube refuses who comes too early.
         delay((sound.from - System.currentTimeMillis()).coerceIn(0, 60_000))
@@ -155,13 +160,20 @@ class YouTube(private val context: Context) {
         return book
     }
 
+    /** The chapters of a video: its own, or the times its description lists. */
+    suspend fun chapters(url: String): List<Chapter> {
+        prepare()
+        return chaptersOf(answer(ask(url).addOption("-J").addOption("--no-playlist").addOption("--ignore-no-formats-error"))).also { onChapters(url, it) }
+    }
+
     /** Fetches the audio of the video at [url] into [folder], under [name] and an ending that fits it. */
     suspend fun download(url: String, folder: File, name: String, onPart: (Float) -> Unit): File {
         prepare()
         folder.mkdirs()
         val request = ask(url).addOption("-f", "bestaudio[ext=m4a]/bestaudio").addOption("--no-playlist").addOption("--no-mtime").addOption("--fixup", "never")
-            .addOption("-o", "${folder.path}/$name.%(ext)s")
+            .addOption("-o", "${folder.path}/$name.%(ext)s").addOption("--write-info-json")
         run(request, UUID.randomUUID().toString()) { if (it in 0f..100f) onPart(it / 100) }
+        File(folder, "$name.info.json").let { f -> runCatching { onChapters(url, chaptersOf(parse(f.readText()))) }; f.delete() }
         return folder.listFiles()?.firstOrNull { it.nameWithoutExtension == name && it.extension != "part" && it.extension != "ytdl" } ?: throw Trouble("YouTube gave no audio for that video.")
     }
 
@@ -169,6 +181,7 @@ class YouTube(private val context: Context) {
         runInterruptible(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, id) { part, _, _ -> onPart(part) }.out }
     } catch (e: Exception) {
         if (e is CancellationException) { YoutubeDL.getInstance().destroyProcessById(id); throw e }
+        Journal.note(TAG, "yt-dlp failed: ${e.message.orEmpty().take(600)}")
         throw Trouble(reason(e.message.orEmpty()), e)
     }
 
@@ -222,6 +235,8 @@ class YouTube(private val context: Context) {
             tracks = parts.map { Track(it.title, it.link, it.seconds, page = true) },
         )
 
+        internal fun chaptersOf(j: JsonObject) = j.arr("chapters").mapNotNull { it as? JsonObject }.map { Chapter(it.words("title") ?: "Chapter", 0, ((it.words("start_time")?.toDoubleOrNull() ?: 0.0) * 1000).toLong()) }
+
         internal fun bookOf(j: JsonObject, url: String): Book {
             val entries = j.arr("entries").mapNotNull { it as? JsonObject }
             fun page(o: JsonObject) = o.words("webpage_url") ?: o.words("url")?.takeIf { it.startsWith("http") } ?: "https://www.youtube.com/watch?v=${o.words("id")}"
@@ -232,7 +247,7 @@ class YouTube(private val context: Context) {
             return Book(
                 id = idOf("yt", j.words("id") ?: url), title = j.words("title") ?: "YouTube", author = j.words("channel") ?: j.words("uploader").orEmpty(), about = j.words("description").orEmpty().trim(),
                 cover = j.words("thumbnail") ?: pictureOf(j.arr("thumbnails").ifEmpty { (entries.firstOrNull() ?: j).arr("thumbnails") }), origin = Origin.YOUTUBE, link = j.words("webpage_url") ?: url, tracks = tracks,
-                marks = if (entries.isEmpty()) j.arr("chapters").mapNotNull { it as? JsonObject }.map { Chapter(it.words("title") ?: "Chapter", 0, ((it.words("start_time")?.toDoubleOrNull() ?: 0.0) * 1000).toLong()) } else emptyList(),
+                marks = if (entries.isEmpty()) chaptersOf(j) else emptyList(),
             )
         }
     }

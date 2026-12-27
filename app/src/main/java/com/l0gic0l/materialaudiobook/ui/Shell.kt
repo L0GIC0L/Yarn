@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
@@ -61,15 +63,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -92,18 +99,21 @@ import com.l0gic0l.materialaudiobook.ui.adaptive.LocalFold
 import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
 import com.l0gic0l.materialaudiobook.ui.adaptive.LocalScreenSettled
 import com.l0gic0l.materialaudiobook.ui.adaptive.Room
+import com.l0gic0l.materialaudiobook.ui.adaptive.currentFold
 import com.l0gic0l.materialaudiobook.ui.adaptive.rememberFold
 import com.l0gic0l.materialaudiobook.ui.adaptive.roomFor
+import com.l0gic0l.materialaudiobook.ui.adaptive.splitAt
 import com.l0gic0l.materialaudiobook.ui.book.BookScreen
 import com.l0gic0l.materialaudiobook.ui.components.LocalReachesBottom
+import com.l0gic0l.materialaudiobook.ui.components.keyboardUp
 import com.l0gic0l.materialaudiobook.ui.discover.DiscoverScreen
 import com.l0gic0l.materialaudiobook.ui.discover.SourceScreen
 import com.l0gic0l.materialaudiobook.ui.library.AddSheet
 import com.l0gic0l.materialaudiobook.ui.library.LibraryScreen
+import com.l0gic0l.materialaudiobook.ui.library.PartsSheet
 import com.l0gic0l.materialaudiobook.ui.listen.ListenScreen
 import com.l0gic0l.materialaudiobook.ui.motion.AnimationSpeed
 import com.l0gic0l.materialaudiobook.ui.motion.BackGestureState
-import com.l0gic0l.materialaudiobook.ui.library.PartsSheet
 import com.l0gic0l.materialaudiobook.ui.motion.ScreenMotion
 import com.l0gic0l.materialaudiobook.ui.motion.notesTouch
 import com.l0gic0l.materialaudiobook.ui.motion.predictiveBack
@@ -145,18 +155,25 @@ fun Shell(model: AppModel, opening: MutableState<Opening?>, fold: Fold = remembe
 @Composable
 private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening?>) {
     val nav = rememberNavController()
+    // Only the next start of the app begins at another page.
+    val start = rememberSaveable { Tab.valueOf(prefs.start.name).route }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     var tab by rememberSaveable { mutableStateOf(Tab.LISTEN) }
     Tab.entries.firstOrNull { it.route == route }?.let { if (it != tab) SideEffect { tab = it } }
     var player by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var link by rememberSaveable { mutableStateOf("") }
+    var serving by rememberSaveable { mutableStateOf(false) }
+    // The book that lies beside its list on a wide screen.
+    var beside by rememberSaveable { mutableStateOf<String?>(null) }
     val messages = remember { SnackbarHostState() }
     val motion = rememberScreenMotion(prefs.transition)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val activity = LocalActivity.current
 
-    fun open(id: String) { nav.navigate("book/$id") { launchSingleTop = true } }
+    val room = LocalRoom.current
+    val pair = room == Room.PAIR || room == Room.BOOK
+    fun open(id: String) { if (pair && (route == "library" || route == "discover" || route == "source/{id}")) beside = id else nav.navigate("book/$id") { launchSingleTop = true } }
     fun download(start: () -> Unit) {
         // Without the permission downloads run all the same, only unseen.
         if (Build.VERSION.SDK_INT >= 33 && activity?.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -174,10 +191,12 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
         model.told.collect { n -> if (n.until > System.currentTimeMillis() && messages.showSnackbar(n.text, n.action, duration = if (n.action == null) SnackbarDuration.Short else SnackbarDuration.Long) == SnackbarResult.ActionPerformed) n.act() }
     }
     Bars()
+    BackHandler(beside != null && !player) { beside = null }
 
-    val room = LocalRoom.current
     val wide = room == Room.RAIL || room == Room.PAIR || room == Room.BOOK
-    fun go(t: Tab) = nav.toTab(t.route, t == tab)
+    fun go(t: Tab) { beside = null; nav.toTab(t.route, t == tab) }
+    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }) }
+    val listed: @Composable (@Composable () -> Unit) -> Unit = { list -> ListAndBook(beside, pair, list) { id -> book(id) { beside = null } } }
     val mini: @Composable () -> Unit = { MiniPlayer(model, onOpen = { player = true }) }
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
@@ -189,18 +208,19 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
             Column(Modifier.weight(1f).then(if (wide) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier)) {
                 Box(Modifier.weight(1f).notesTouch(motion).consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                     CompositionLocalProvider(LocalReachesBottom provides false) {
-                        Pages(nav, motion) { gesture ->
+                        Pages(nav, start, motion) { gesture ->
                             screen("listen", gesture, motion) { ListenScreen(model, ::open, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
-                            screen("library", gesture, motion) { LibraryScreen(model, ::open, onAdd = { adding = true }) }
-                            screen("discover", gesture, motion) { DiscoverScreen(model, ::open, onSource = { nav.navigate("source/$it") }, onAdd = { adding = true }) }
-                            screen("settings", gesture, motion) { SettingsScreen(model) }
-                            screen("book/{id}", gesture, motion) { e -> BookScreen(model, e.arguments?.getString("id").orEmpty(), onBack = { if (e.resumed) nav.popBackStack() }, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }) }
-                            screen("source/{id}", gesture, motion) { e -> SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) nav.popBackStack() } }
+                            screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }) } }
+                            screen("discover", gesture, motion) { listed { DiscoverScreen(model, ::open, onSource = { beside = null; nav.navigate("source/$it") }, onAdd = { adding = true }) } }
+                            screen("settings", gesture, motion) { SettingsScreen(model, onServer = { serving = true; adding = true }) }
+                            screen("book/{id}", gesture, motion) { e -> book(e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
+                            screen("source/{id}", gesture, motion) { e -> listed { SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) { beside = null; nav.popBackStack() } } } }
                         }
                     }
                     if (!player) SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
                 }
-                if (wide) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))) { mini() } else {
+                // The keyboard leaves no room for the player and the tabs.
+                if (keyboardUp && !player) Unit else if (wide) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))) { mini() } else {
                     mini()
                     ShortNavigationBar { for (t in Tab.entries) ShortNavigationBarItem(t == tab, { go(t) }, { TabIcon(t, t == tab) }, { Text(t.label) }) }
                 }
@@ -211,7 +231,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
         BackHandler(player) { player = false }
     }
     if (model.gather != null) PartsSheet(model, ::open)
-    if (adding) AddSheet(model, link, onClose = { adding = false; link = "" }) { id -> adding = false; link = ""; open(id) }
+    if (adding) AddSheet(model, link, serving, onClose = { adding = false; serving = false; link = "" }) { id -> adding = false; serving = false; link = ""; open(id) }
 }
 
 private val NavBackStackEntry.resumed get() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -257,12 +277,12 @@ private val TABS = Tab.entries.map { it.route }
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() = initialState.destination.route in TABS && targetState.destination.route in TABS
 
 @Composable
-private fun Pages(nav: NavHostController, motion: ScreenMotion, build: NavGraphBuilder.(BackGestureState) -> Unit) {
+private fun Pages(nav: NavHostController, start: String, motion: ScreenMotion, build: NavGraphBuilder.(BackGestureState) -> Unit) {
     val gesture = rememberBackGesture()
     val come = fadeIn(tween(220, 60)) + scaleIn(tween(280, 60, LinearOutSlowInEasing), 0.96f)
     val go = fadeOut(tween(90))
     NavHost(
-        nav, Tab.LISTEN.route,
+        nav, start,
         // A solid background so screens never show through each other mid-transition.
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         enterTransition = { if (betweenTabs()) come else motion.enter(targetState.id) },
@@ -280,6 +300,21 @@ private fun NavGraphBuilder.screen(route: String, gesture: BackGestureState, mot
         Box(Modifier.fillMaxSize().roundedWhileMoving(this, motion, entry.id).predictiveBack(this, gesture)) {
             CompositionLocalProvider(LocalScreenSettled provides settled) { content(entry) }
         }
+    }
+}
+
+/** A list, and [beside] it the book that was opened from it, on either side of a fold. Where there is no room for both, the book lies on top. */
+@Composable
+private fun ListAndBook(beside: String?, pair: Boolean, list: @Composable () -> Unit, book: @Composable (String) -> Unit) {
+    var origin by remember { mutableStateOf<Offset?>(null) }
+    val settled = LocalScreenSettled.current
+    val hinge = currentFold().hinge
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { if (settled) origin = it.positionInWindow() }) {
+        val (from, to) = splitAt(hinge, origin, true, constraints.maxWidth)
+        val density = LocalDensity.current
+        // The list stays the same one, so that it keeps its place when a book opens and closes.
+        Box(if (beside != null && pair) Modifier.fillMaxHeight().width(with(density) { from.toDp() }) else Modifier.fillMaxSize()) { list() }
+        if (beside != null) Box((if (pair) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(with(density) { (constraints.maxWidth - to).toDp() }) else Modifier.fillMaxSize()).background(MaterialTheme.colorScheme.background)) { key(beside) { book(beside) } }
     }
 }
 

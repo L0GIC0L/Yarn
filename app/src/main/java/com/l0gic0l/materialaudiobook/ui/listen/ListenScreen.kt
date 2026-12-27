@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -51,13 +52,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
+import com.l0gic0l.materialaudiobook.ui.adaptive.Room
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
 import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
@@ -82,14 +85,19 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onPlayer: () -> Unit
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val greeting = remember { when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" } }
+    val wide = LocalRoom.current.let { it == Room.PAIR || it == Room.BOOK }
     PageScaffold(greeting, null) { inside ->
         Box(inside.fillMaxSize()) {
             PageBackdrop(LocalPrefs.current.backdrop, Modifier.matchParentSize())
             if (shelf.books.isEmpty()) Empty(onAdd, onDiscover)
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
                 val current = shelf.current
-                current.firstOrNull()?.let { book -> item("hero") { Hero(book, shelf, now.playing && now.book == book.id, Modifier.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
-                item("days") { Days(shelf, Modifier.arriving(1)) }
+                val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
+                if (wide && hero != null) item("hero") { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { hero(Modifier.weight(1.15f)); Days(shelf, Modifier.weight(1f).arriving(1), 220.dp) } }
+                else {
+                    if (hero != null) item("hero") { hero(Modifier) }
+                    item("days") { Days(shelf, Modifier.arriving(1)) }
+                }
                 if (current.size > 1) item("more") { Strip("Pick up again", current.drop(1).take(12), shelf, Modifier.arriving(2), onBook) }
                 val new = shelf.books.filter { shelf.of(it).heard == 0L }.sortedByDescending { it.added }.take(12)
                 if (new.isNotEmpty()) item("new") { Strip("Waiting for you", new, shelf, Modifier.arriving(3), onBook) }
@@ -134,14 +142,14 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
 
 /** Today against the goal, the days in a row, and the week. */
 @Composable
-private fun Days(shelf: Shelf, modifier: Modifier) {
+private fun Days(shelf: Shelf, modifier: Modifier, high: Dp = 172.dp) {
     val scheme = MaterialTheme.colorScheme
     val today = LocalDate.now()
     val minutes = shelf.secondsOn(today) / 60
     val goal = shelf.prefs.goalMinutes.coerceAtLeast(1)
     val part by animateFloatAsState((minutes.toFloat() / goal).coerceIn(0f, 1f), MaterialTheme.motionScheme.slowSpatialSpec(), label = "goal")
     val streak = shelf.streak(today)
-    Row(modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).height(172.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).height(high), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(Modifier.weight(1f).fillMaxHeight(), shape = corner(32.dp), color = scheme.surfaceContainerHigh) {
             Box(Modifier.clearAndSetSemantics { contentDescription = "$minutes of $goal minutes today" }, contentAlignment = Alignment.Center) {
                 CircularWavyProgressIndicator({ part }, Modifier.size(136.dp), color = scheme.primary, trackColor = scheme.secondaryContainer)

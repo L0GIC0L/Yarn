@@ -25,6 +25,7 @@ import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
+import com.l0gic0l.materialaudiobook.data.StartPage
 import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.data.UiPrefs
@@ -203,6 +204,9 @@ class ScreensTest {
         show()
         shot("wide_listen")
         tab("Library"); shot("wide_library")
+        rule.onAllNodesWithText("Moby Dick, or the Whale").onFirst().performClick()
+        shot("wide_library_book")
+        tab("Settings"); shot("wide_settings")
         rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("wide_player")
     }
 
@@ -210,5 +214,41 @@ class ScreensTest {
         fill()
         show(Fold(tabletop = true))
         rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("tabletop_player")
+    }
+
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-night-xhdpi") fun `unfolded and held sideways`() {
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, theme = ThemeMode.DARK))
+        fun hit(title: String) = Hit(title, title, "LibriVox", null, origin = Origin.ARCHIVE)
+        model.finds = Finds(Wish(place = Place.LIBRIVOX), listOf("Emma", "Persuasion", "Mansfield Park", "Walden", "Dracula").map(::hit), page = 1, end = true)
+        show()
+        shot("fold_listen")
+        tab("Discover")
+        rule.onNodeWithText("Title, author or subject").assertExists()
+        shot("fold_discover")
+        rule.onNodeWithText("Popular").performClick()
+        rule.onNodeWithText("A to Z").assertExists()
+        shot("fold_order")
+    }
+
+    @Test @Config(qualifiers = "w1008dp-h840dp-land-xhdpi") fun `a book beside the library`() {
+        fill()
+        model.library.change("pride") { copy(shelves = listOf("Classics")) }
+        show()
+        tab("Library")
+        rule.onNodeWithText("Classics").performClick()
+        rule.onAllNodesWithText("Pride and Prejudice").onFirst().performClick()
+        rule.onNodeWithText("Copy torrent link").assertExists()
+        rule.onNodeWithContentDescription("Add a book").assertExists()
+        shot("fold_library_book")
+        rule.onNodeWithContentDescription("Open the player: Pride and Prejudice").performClick(); shot("fold_player")
+    }
+
+    @Test fun `a place that is switched off has no tab, and the app opens where it is told`() {
+        fill(UiPrefs(dynamicColor = false, reduceMotion = true, start = StartPage.DISCOVER, hidden = setOf(Place.PODCASTS.name, Place.LIBRIVOX.name)))
+        show()
+        rule.onNodeWithText("Title, author or subject").assertExists()
+        assertTrue(rule.onAllNodesWithText("Podcasts").fetchSemanticsNodes().isEmpty())
+        assertEquals(Place.YOUTUBE, model.place)
+        shot("fewer_places")
     }
 }

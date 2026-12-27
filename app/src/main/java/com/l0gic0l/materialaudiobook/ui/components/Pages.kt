@@ -3,11 +3,16 @@ package com.l0gic0l.materialaudiobook.ui.components
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -36,7 +41,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -86,11 +90,13 @@ internal fun PageScaffold(
         bottomBar = { bottomBar?.invoke() },
         floatingActionButton = floating,
         topBar = {
-            // One color behind the title and the tabs, which grows stronger as the page slides under them.
-            val color = lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainer, if (large) behaviour.state.collapsedFraction else if (behaviour.state.overlappedFraction > 0.01f) 1f else 0f)
+            // Nothing marks where the bar ends, as it would beside the rail of a wide screen, or a second page.
             val clear = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
-            Column(Modifier.background(color)) {
-            if (large) {
+            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+            if (typing && tabs != null) {
+                // The keyboard leaves little room, and what is typed is worth more than the title.
+                Spacer(Modifier.windowInsetsPadding(appBarInsets))
+            } else if (large) {
                 MediumFlexibleTopAppBar(
                     title = { Text(title, fontWeight = FontWeight.Bold) },
                     subtitle = subtitle?.let { { Text(it) } },
@@ -138,3 +144,17 @@ internal fun PageColumn(modifier: Modifier, content: @Composable () -> Unit) {
         ) { content() }
     }
 }
+
+/** The same in two columns, where there is room for them. */
+@Composable
+internal fun PageColumns(modifier: Modifier, first: @Composable () -> Unit, second: @Composable () -> Unit) = BoxWithConstraints(modifier) {
+    if (maxWidth < 700.dp) PageColumn(Modifier) { first(); second() }
+    else Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).windowInsetsPadding(bottomInsets).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { first() }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { second() }
+    }
+}
+
+/** Whether Android's keyboard is up. */
+@OptIn(ExperimentalLayoutApi::class)
+val keyboardUp: Boolean @Composable get() = WindowInsets.isImeVisible

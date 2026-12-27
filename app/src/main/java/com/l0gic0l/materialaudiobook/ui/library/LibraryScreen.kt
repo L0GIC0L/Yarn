@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
@@ -69,12 +70,12 @@ internal enum class Filter(val label: String) {
 }
 
 /** The books that match, in the order that was chosen. */
-internal fun Shelf.listed(filter: Filter, words: String): List<Book> {
+internal fun Shelf.listed(filter: Filter, words: String, collection: String? = null): List<Book> {
     val asked = words.lowercase().split(' ').filter { it.isNotEmpty() }
     val fitting = books.filter { b ->
         val p = of(b)
         val text = "${b.title} ${b.author} ${b.narrator} ${b.genres.joinToString(" ")}".lowercase()
-        asked.all { it in text } && when (filter) {
+        (collection == null || collection in b.shelves) && asked.all { it in text } && when (filter) {
             Filter.ALL -> true
             Filter.STARTED -> p.started
             Filter.NEW -> p.heard == 0L
@@ -99,10 +100,16 @@ fun LibraryScreen(model: AppModel, onBook: (String) -> Unit, onAdd: () -> Unit) 
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var sorting by remember { mutableStateOf(false) }
-    val books = remember(shelf, filter, words) { shelf.listed(filter, words.orEmpty()) }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val collections = shelf.collections
+    val collection = chosen?.takeIf { it in collections }
+    val books = remember(shelf, filter, words, collection) { shelf.listed(filter, words.orEmpty(), collection) }
     val content: @Composable (Modifier) -> Unit = { inside ->
         Column(inside.fillMaxSize()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(collections) { c ->
+                    FilterChip(c == collection, { chosen = if (c == collection) null else c }, { Text(c) }, leadingIcon = { Icon(if (c == collection) Icons.Rounded.Check else Icons.Rounded.CollectionsBookmark, null, Modifier.size(18.dp)) }, shape = if (c == collection) corner(20.dp) else corner(10.dp))
+                }
                 items(Filter.entries) { f ->
                     FilterChip(f == filter, { filter = f }, { Text(f.label) }, leadingIcon = if (f == filter) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (f == filter) corner(20.dp) else corner(10.dp))
                 }

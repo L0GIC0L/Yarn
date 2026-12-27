@@ -5,6 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -42,14 +47,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -76,8 +79,8 @@ import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
 import com.l0gic0l.materialaudiobook.ui.components.PageTabs
+import com.l0gic0l.materialaudiobook.ui.components.keyboardUp
 import com.l0gic0l.materialaudiobook.ui.expressive.Badge
-import com.l0gic0l.materialaudiobook.ui.expressive.ConnectedChoice
 import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
 import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.span
@@ -90,13 +93,14 @@ import kotlinx.coroutines.launch
 fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String) -> Unit, onAdd: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val wish = model.finds.wish
-    val pager = rememberPagerState(model.place.ordinal) { Place.entries.size }
+    val places = remember(shelf.prefs.hidden) { Place.entries.filter { it.name !in shelf.prefs.hidden }.ifEmpty { listOf(Place.LIBRIVOX) } }
+    val pager = rememberPagerState(places.indexOf(model.place).coerceAtLeast(0)) { places.size }
     val scope = rememberCoroutineScope()
     var tongues by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.turnTo(model.place) }
+    LaunchedEffect(places) { model.turnTo(model.place.takeIf { it in places } ?: places[0]) }
     // A page searches once it has come to rest, and not while the finger passes over it.
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { if (model.place.ordinal != it) model.turnTo(Place.entries[it]) } }
-    LaunchedEffect(model.place) { if (pager.settledPage != model.place.ordinal && !pager.isScrollInProgress) pager.scrollToPage(model.place.ordinal) }
+    LaunchedEffect(pager, places) { snapshotFlow { pager.settledPage }.drop(1).collect { i -> places.getOrNull(i)?.let { if (it != model.place) model.turnTo(it) } } }
+    LaunchedEffect(model.place, places) { val to = places.indexOf(model.place); if (to >= 0 && pager.settledPage != to && !pager.isScrollInProgress) pager.scrollToPage(to) }
     PageScaffold("Discover", null, actions = {
         if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) Box {
             IconButton({ tongues = true }) { Icon(Icons.Rounded.Language, "Language: ${wish.tongue.label}") }
@@ -105,31 +109,51 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
             }
         }
         IconButton(onAdd) { Icon(Icons.Rounded.Add, "Add a book") }
-    }, tabs = { PageTabs(Place.entries.map { it.label }, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } } }) { inside ->
+    }, typing = keyboardUp, tabs = {
+        val tabs: @Composable () -> Unit = { PageTabs(places.map { it.label }, pager.currentPage.coerceIn(places.indices)) { scope.launch { pager.animateScrollToPage(it) } } }
+        BoxWithConstraints {
+            if (maxWidth < 760.dp) Column { tabs(); SearchField(model, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)) }
+            else Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1.5f)) { tabs() }; SearchField(model, Modifier.weight(1f).padding(end = 16.dp, bottom = 4.dp)) }
+        }
+    }) { inside ->
         Box(inside.fillMaxSize()) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { Place.entries[it] }) { i -> PlacePage(model, Place.entries[i], shelf.sources, onBook, onSource) }
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { places.getOrNull(it) ?: it }) { i -> PlacePage(model, places.getOrNull(i) ?: return@HorizontalPager, shelf.sources, onBook, onSource) }
             model.picked?.let { PickBar(it.size, model::stopPicking, model::gatherPicked, Modifier.align(Alignment.BottomCenter)) }
         }
     }
 }
 
-/** What one place has: a search, ways to narrow it, and the books. */
+/** The one search of all places. It stays where it is while the books scroll under it. */
+@Composable
+private fun SearchField(model: AppModel, modifier: Modifier) {
+    val wish = model.finds.wish
+    val keyboard = LocalSoftwareKeyboardController.current
+    TextField(
+        wish.words, { model.search(model.finds.wish.copy(words = it), typing = true) }, modifier, singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = if (wish.words.isEmpty()) null else ({ IconButton({ model.search(wish.copy(words = "")) }) { Icon(Icons.Rounded.Close, "Clear") } }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { keyboard?.hide() },
+        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    )
+}
+
+/** What the books are sorted by. It looks like the subjects beside it, and opens a menu. */
+@Composable
+private fun OrderChip(order: Order, onOrder: (Order) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    FilterChip(true, { open = true }, { Text(order.label) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, "Sorted by", Modifier.size(18.dp)) }, trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp)) }, shape = corner(20.dp))
+    DropdownMenu(open, { open = false }, shape = corner(20.dp)) {
+        for (o in Order.entries) DropdownMenuItem({ Text(o.label) }, { open = false; onOrder(o) }, trailingIcon = if (o == order) ({ Icon(Icons.Rounded.Check, "Chosen") }) else null)
+    }
+}
+
+/** What one place has: ways to narrow the search, and the books. */
 @Composable
 private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBook: (String) -> Unit, onSource: (String) -> Unit) {
     val finds = model.findsOf(place)
     val wish = finds.wish
     val grid = rememberLazyGridState()
-    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 12 } }.collect { if (it && model.findsOf(place).trouble == null) model.searchOn(place) } }
     LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (model.picked != null) 110.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item("search", span = { GridItemSpan(maxLineSpan) }) {
-            TextField(
-                wish.words, { model.search(wish.copy(words = it), typing = true) }, Modifier.fillMaxWidth(), singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = if (wish.words.isEmpty()) null else ({ IconButton({ model.search(wish.copy(words = "")) }) { Icon(Icons.Rounded.Close, "Clear") } }),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { keyboard?.hide() },
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            )
-        }
         if (sources.isNotEmpty()) item("sources", span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(sources, key = { it.id }) { s ->
@@ -145,9 +169,11 @@ private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBo
                 }
             }
         }
-        if (wish.place != Place.GUTENBERG) item("genres", span = { GridItemSpan(maxLineSpan) }) {
+        item("genres", span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
+                // YouTube and Apple sort by what fits best.
+                if (place != Place.YOUTUBE && place != Place.PODCASTS) item("order") { OrderChip(wish.order) { model.search(wish.copy(order = it)) } }
+                if (place != Place.GUTENBERG) items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
             }
         }
         if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
@@ -161,7 +187,7 @@ private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBo
         }
         if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
         if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
-        if (wish.place == Place.LIBRIVOX || wish.place == Place.GUTENBERG) item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
+        if (wish.place == Place.RADIO) item("radio", span = { GridItemSpan(maxLineSpan) }) { About("Old radio plays and serials, mostly American, kept by the Internet Archive.") }
         items(finds.hits, key = { it.id }) { h -> 
             val picked = model.picked
             HitTile(h, Modifier.animateItem(), number = picked?.let { it.indexOf(h) + 1 }, onHold = if (h.origin == Origin.YOUTUBE) ({ model.pick(h) }) else null) { if (picked != null && h.origin == Origin.YOUTUBE) model.pick(h) else onBook(model.look(h)) }

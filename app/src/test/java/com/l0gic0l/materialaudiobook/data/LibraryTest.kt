@@ -120,4 +120,20 @@ class LibraryTest {
         assertTrue(library().now.books.isEmpty())
         assertTrue(File(dir.root, "books.json.broken").exists())
     }
+
+    @Test fun `videos are split by their chapters, and stay so`() = runTest {
+        val l = library()
+        l.add(book("1", "2"))
+        l.change("b") { copy(shelves = listOf("Classics"), cover = "/own.jpg") }
+        l.split("2", listOf(Chapter("One", 0, 0), Chapter("Two", 0, 50_000)))
+        l.split("1", listOf(Chapter("Whole", 0, 0)))
+        assertEquals(listOf("1", "One", "Two"), l.now.book("b")!!.chapters.map { it.title })
+        // A second time changes nothing.
+        l.split("2", listOf(Chapter("X", 0, 0), Chapter("Y", 0, 1)))
+        assertEquals(listOf("1", "One", "Two"), l.now.book("b")!!.chapters.map { it.title })
+        l.add(book("0", "1", "2"))
+        assertEquals(listOf("0", "1", "One", "Two"), l.now.book("b")!!.chapters.map { it.title })
+        assertEquals(listOf("Classics"), l.now.collections)
+        assertEquals("/own.jpg", l.now.book("b")!!.cover)
+    }
 }

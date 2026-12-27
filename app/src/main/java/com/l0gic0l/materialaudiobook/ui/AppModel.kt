@@ -2,6 +2,8 @@ package com.l0gic0l.materialaudiobook.ui
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -11,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.PhoneFolder
 import com.l0gic0l.materialaudiobook.data.Source
@@ -28,6 +31,8 @@ import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.Wish
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.source.idOf
+import com.l0gic0l.materialaudiobook.work.BackupWorker
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,7 +79,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val scope get() = viewModelScope
-    private fun trouble(e: Exception): String { if (e is CancellationException) throw e; return e.message?.takeIf { e is Trouble } ?: "Something went wrong. Try again." }
+    private fun trouble(e: Exception): String { if (e is CancellationException) throw e; Journal.note("App", "$e"); return e.message?.takeIf { e is Trouble } ?: "Something went wrong. Try again." }
 
     fun prefs(change: UiPrefs.() -> UiPrefs) = library.prefs(change)
 
@@ -119,7 +124,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val new = when (wish.place) {
                 Place.YOUTUBE -> app.youtube.search(wish, page)
                 Place.PODCASTS -> app.podcasts.search(wish, page)
-                Place.LIBRIVOX, Place.GUTENBERG -> app.archive.search(wish, page)
+                Place.LIBRIVOX, Place.GUTENBERG, Place.RADIO -> app.archive.search(wish, page)
             }
             findsOf(wish.place).copy(hits = (findsOf(wish.place).hits + new).distinctBy { it.id }, page = page, loading = false, end = new.isEmpty(), trouble = null)
         } catch (e: Exception) {
@@ -373,9 +378,45 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         onAdded(book.id)
     }
 
+    /** Keeps the right to write to [tree] after the app has ended. */
+    private fun hold(tree: Uri): Boolean {
+        val held = runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.isSuccess
+        if (!held) tell("The app may not write to that folder. Choose another.")
+        return held
+    }
+
+    /** Splits the videos of [book] by the chapters YouTube knows. */
+    fun splitVideos(book: Book) = work("Asking YouTube for chapters") {
+        val whole = book.tracks.withIndex().filter { (i, t) -> t.page && book.marks.none { it.track == i } }
+        for ((n, t) in whole.withIndex()) {
+            if (whole.size > 1) busy = "Video ${n + 1} of ${whole.size}"
+            library.split(t.value.url, app.youtube.chapters(t.value.url))
+        }
+        val split = library.now.book(book.id)?.let { b -> whole.count { (i, _) -> b.marks.any { it.track == i } } } ?: 0
+        tell(if (split == 0) "YouTube has no chapters for this" else if (whole.size == 1) "Split into chapters" else "Split $split of ${whole.size} videos into chapters")
+    }
+
+    /** Gives [book] the picture at [from] as its cover. */
+    fun cover(book: Book, from: Uri) = work("Reading the picture") {
+        val path = withContext(Dispatchers.IO) {
+            val bytes = app.contentResolver.openInputStream(from)?.use { it.readBytes() } ?: throw Trouble("That picture can't be read.")
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+            var by = 1
+            while (minOf(size.outWidth, size.outHeight) / (by * 2) >= 800) by *= 2
+            val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = by }) ?: throw Trouble("That is not a picture.")
+            val folder = library.folderOf(book.id).apply { mkdirs() }
+            // A new name each time, as pictures are remembered by it.
+            val file = File(folder, "cover-${System.currentTimeMillis()}.jpg")
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            folder.listFiles()?.filter { it.name.startsWith("cover-") && it != file }?.forEach { it.delete() }
+            file.path
+        }
+        library.change(book.id) { copy(cover = path) }
+    }
+
     /** Where downloads go from now on; null is inside the app. */
     fun downloadTo(tree: Uri?) {
-        if (tree != null && runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.isFailure) return tell("The app may not write to that folder. Choose another.")
+        if (tree != null && !hold(tree)) return
         prefs { copy(folder = tree?.toString().orEmpty()) }
         tell(if (tree == null) "New downloads stay inside the app" else "New downloads go to ${PhoneFolder.nameOf(tree.toString())}")
     }
@@ -426,6 +467,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val text = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(from)?.use { it.readBytes().decodeToString() } } ?: throw Trouble("That file can't be read.")
         val n = try { library.restore(text) } catch (e: IllegalArgumentException) { throw Trouble("That is not a backup of this app.", e) }
         tell("Restored $n books")
+    }
+
+    fun exportLog(to: Uri) = work("Writing the log") {
+        withContext(Dispatchers.IO) { (app.contentResolver.openOutputStream(to, "wt") ?: throw Trouble("That file can't be written.")).use { it.write(Journal.text().toByteArray()) } }
+        tell("Log saved")
+    }
+
+    /** Where backups go by themselves from now on; null for nowhere. */
+    fun backupTo(tree: Uri?) {
+        if (tree != null && !hold(tree)) return
+        prefs { copy(backupTo = tree?.toString().orEmpty(), backupTrouble = "", backedUp = if (tree == null) backedUp else 0) }
+        BackupWorker.every(app, if (tree == null) 0 else library.now.prefs.backupDays)
+        tell(if (tree == null) "No more backups by themselves" else "Backups go to ${PhoneFolder.nameOf(tree.toString())}")
+    }
+
+    fun backupEvery(days: Int) {
+        prefs { copy(backupDays = days) }
+        if (library.now.prefs.backupTo.isNotEmpty()) BackupWorker.every(app, days)
     }
 
     fun updateYouTube() = work("Updating yt-dlp") { tell("yt-dlp is now at ${app.youtube.update()}") }

@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -28,9 +30,9 @@ import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -43,6 +45,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Origin
@@ -85,6 +89,8 @@ import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.source.Parts
 import com.l0gic0l.materialaudiobook.source.Torrents
 import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.adaptive.HingeSplit
+import com.l0gic0l.materialaudiobook.ui.adaptive.currentFold
 import com.l0gic0l.materialaudiobook.ui.clock
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.appBarInsets
@@ -92,6 +98,7 @@ import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
 import com.l0gic0l.materialaudiobook.ui.discover.Trouble
 import com.l0gic0l.materialaudiobook.ui.expressive.MorphShape
 import com.l0gic0l.materialaudiobook.ui.expressive.stackShape
+import com.l0gic0l.materialaudiobook.ui.library.WorkButton
 import com.l0gic0l.materialaudiobook.ui.megabytes
 import com.l0gic0l.materialaudiobook.ui.motion.decorativeMotion
 import com.l0gic0l.materialaudiobook.ui.motion.rememberSeconds
@@ -99,7 +106,6 @@ import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.CoverTheme
 import com.l0gic0l.materialaudiobook.ui.theme.corner
 import com.l0gic0l.materialaudiobook.work.Fetching
-import androidx.graphics.shapes.Morph
 
 /** Everything about one book, in the library or not yet. */
 @Composable
@@ -118,6 +124,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
     var editing by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty() && book != null) model.attach(book, files) }
+    val picture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null && mine != null) model.cover(mine, it) }
+    var collecting by rememberSaveable { mutableStateOf(false) }
     fun choose() = pick.launch(arrayOf("audio/*", "application/ogg", "video/mp4"))
     CoverTheme(rememberCoverHue(cover, title)) {
         val scheme = MaterialTheme.colorScheme
@@ -131,6 +139,9 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             entry(if (shelf.of(mine).finished) "Mark as not finished" else "Mark as finished") { model.library.progress(id) { if (finished) copy(finished = false, heard = 0) else copy(finished = true, spot = Spot(), heard = System.currentTimeMillis()) } }
                             if (shelf.of(mine).started) entry("Start over") { model.play(mine, Spot()) }
                             entry("Edit title and author") { editing = true }
+                            entry("Collections") { collecting = true }
+                            entry("Choose a cover") { picture.launch("image/*") }
+                            if (mine.tracks.withIndex().any { (i, t) -> t.page && mine.marks.none { it.track == i } }) entry("Split by YouTube chapters") { model.splitVideos(mine) }
                             entry("Add audio files") { choose() }
                             // A feed or a server has its own order.
                             if (mine.tracks.size > 1 && mine.origin != Origin.FEED && mine.origin != Origin.SERVER) entry("Arrange the parts") { model.arrange(mine) }
@@ -146,13 +157,17 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                 }
             })
         }) { room ->
-            LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to scheme.primaryContainer, 0.5f to scheme.background)), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = room.calculateTopPadding(), bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            fun LazyListScope.head() {
                 item("top") { Top(cover, title, author, book, now.playing && now.book == id) }
                 if (book == null) item("wait") { Box(Modifier.padding(36.dp)) { preview?.trouble?.let { Trouble(it) { model.load(id) } } ?: LoadingIndicator(Modifier.size(72.dp)) } }
                 else {
-                    val p = shelf.of(book)
-                    item("actions") { Actions(model, book, mine != null, p, now.book == id && now.playing, fetching[id], onPlayer, onDownload, ::choose) }
+                    item("actions") { Actions(model, book, mine != null, shelf.of(book), now.book == id && now.playing, fetching[id], onPlayer, onDownload, ::choose) }
                     if (book.about.isNotEmpty()) item("about") { About(book) }
+                }
+            }
+            fun LazyListScope.parts() {
+                if (book != null) {
+                    val p = shelf.of(book)
                     if (p.bookmarks.isNotEmpty()) {
                         item("marks") { Title("Bookmarks") }
                         itemsIndexed(p.bookmarks.sortedBy { book.elapsed(it.spot) }, key = { _, m -> "m${m.made}" }) { i, m ->
@@ -175,7 +190,13 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                     }
                 }
             }
+            BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to scheme.primaryContainer, 0.5f to scheme.background))) {
+                val space = PaddingValues(start = 16.dp, end = 16.dp, top = room.calculateTopPadding(), bottom = 28.dp)
+                if (maxWidth < 700.dp) LazyColumn(Modifier.fillMaxSize(), contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head(); parts() }
+                else HingeSplit(true, currentFold().hinge, first = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head() } }, second = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { parts() } })
+            }
         }
+        if (collecting && mine != null) CollectionsDialog(mine, shelf.collections, { collecting = false }) { c -> model.library.change(id) { copy(shelves = c) } }
         if (editing && mine != null) EditDialog(mine, { editing = false }) { t, a, n -> model.library.change(id) { copy(title = t, author = a, narrator = n) } }
     }
 }
@@ -220,6 +241,7 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             LinearWavyProgressIndicator({ p.part(book) }, Modifier.fillMaxWidth().padding(top = 6.dp), amplitude = { if (playing) 1f else 0f })
             Text(if (book.length > 0) "${(p.part(book) * 100).toInt()}% heard, ${span(book.length - book.elapsed(p.spot))} left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
+        if (busy != null) WorkButton(model, "", false) { }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!mine) FilledTonalButton({ model.add(book); model.tell("Added to your library") }, modifier = Modifier.weight(1f).height(52.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.LibraryBooks, null, Modifier.size(20.dp)); Text("Add", modifier = Modifier.padding(start = 8.dp)) }
             if (!book.onDevice && (fetching == null || fetching.trouble != null)) {
@@ -308,6 +330,21 @@ private fun EditDialog(book: Book, onClose: () -> Unit, onDone: (String, String,
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, shape = corner(16.dp))
             OutlinedTextField(author, { author = it }, label = { Text("Author") }, shape = corner(16.dp))
             OutlinedTextField(narrator, { narrator = it }, label = { Text("Narrator") }, shape = corner(16.dp))
+        }
+    })
+}
+
+/** Which collections [book] is in, of [all] there are, and a new one. */
+@Composable
+private fun CollectionsDialog(book: Book, all: List<String>, onClose: () -> Unit, onDone: (List<String>) -> Unit) {
+    var chosen by rememberSaveable { mutableStateOf(book.shelves) }
+    var new by rememberSaveable { mutableStateOf("") }
+    AlertDialog(onClose, { TextButton({ onDone((chosen + new.trim()).filter { it.isNotEmpty() }.distinct()); onClose() }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } }, title = { Text("Collections") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (c in (all + chosen).distinct()) FilterChip(c in chosen, { chosen = if (c in chosen) chosen - c else chosen + c }, { Text(c) }, shape = if (c in chosen) corner(20.dp) else corner(10.dp))
+            }
+            OutlinedTextField(new, { new = it }, label = { Text("New collection") }, singleLine = true, shape = corner(16.dp))
         }
     })
 }

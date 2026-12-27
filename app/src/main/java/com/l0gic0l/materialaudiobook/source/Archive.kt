@@ -33,12 +33,14 @@ enum class Tongue(val label: String, internal val words: String) {
 }
 
 /** Where to look for books. */
-enum class Place(val label: String) { LIBRIVOX("LibriVox"), YOUTUBE("YouTube"), GUTENBERG("Gutenberg"), PODCASTS("Podcasts") }
+enum class Place(val label: String, val about: String) {
+    LIBRIVOX("LibriVox", "Read by volunteers"), YOUTUBE("YouTube", "Long readings"), GUTENBERG("Gutenberg", "Read by a computer voice"), PODCASTS("Podcasts", "Books in parts and audio dramas"), RADIO("Radio plays", "Old ones, from the Internet Archive")
+}
 
 /** What to look for. With [free], YouTube shows only what is under a Creative Commons license. */
 data class Wish(val words: String = "", val genre: Genre? = null, val tongue: Tongue = Tongue.ENGLISH, val order: Order = Order.POPULAR, val place: Place = Place.LIBRIVOX, val free: Boolean = false)
 
-/** What the Internet Archive keeps: the recordings of LibriVox, all in the public domain, and the books of Project Gutenberg that a computer reads. */
+/** What the Internet Archive keeps: the recordings of LibriVox, all in the public domain, the books of Project Gutenberg that a computer reads, and old radio plays. */
 class Archive(private val http: Http, private val root: String = "https://archive.org") {
     suspend fun search(wish: Wish, page: Int = 1, rows: Int = 30): List<Hit> {
         val url = "$root/advancedsearch.php".toHttpUrl().newBuilder().addQueryParameter("q", queryOf(wish))
@@ -49,7 +51,7 @@ class Archive(private val http: Http, private val root: String = "https://archiv
             val id = d.words("identifier") ?: return@mapNotNull null
             val spoken = wish.place == Place.GUTENBERG
             // The Archive's picture of a book without a cover is the shape of its sound.
-            Hit(id, cleanTitle(d.words("title") ?: id), d.words("creator").orEmpty().let { if (spoken) authorOf(it) else it }, if (spoken) null else coverOf(id), secondsOf(d.words("runtime")), if (spoken) Origin.ARCHIVE else Origin.LIBRIVOX, "$root/details/$id")
+            Hit(id, cleanTitle(d.words("title") ?: id), d.words("creator").orEmpty().let { if (spoken) authorOf(it) else it }, if (spoken) null else coverOf(id), secondsOf(d.words("runtime")), if (wish.place != Place.LIBRIVOX) Origin.ARCHIVE else Origin.LIBRIVOX, "$root/details/$id")
         }
     }
 
@@ -88,7 +90,7 @@ class Archive(private val http: Http, private val root: String = "https://archiv
 
         internal fun queryOf(wish: Wish): String = buildList {
             val spoken = wish.place == Place.GUTENBERG
-            add("collection:(${if (spoken) GUTENBERG else "librivoxaudio"})")
+            add("collection:(${when (wish.place) { Place.GUTENBERG -> GUTENBERG; Place.RADIO -> "oldtimeradio"; else -> "librivoxaudio" }})")
             add("mediatype:(audio)")
             // What means something to the search engine is taken as a blank.
             val words = wish.words.replace(Regex("[+\\-&|!(){}\\[\\]^\"~*?:\\\\/]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() && it !in setOf("AND", "OR", "NOT", "TO") }
@@ -97,7 +99,8 @@ class Archive(private val http: Http, private val root: String = "https://archiv
             // The books of Gutenberg are all in English, and have no subjects there.
             if (spoken) return@buildList
             wish.genre?.let { add("subject:(${it.words})") }
-            if (wish.tongue != Tongue.ANY) add("language:(${wish.tongue.words})")
+            // Few radio plays say which language they are in.
+            if (wish.tongue != Tongue.ANY && wish.place != Place.RADIO) add("language:(${wish.tongue.words})")
         }.joinToString(" AND ")
 
         /** One file for each part, all of the same kind, in order. */

@@ -5,10 +5,10 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -32,6 +32,9 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.l0gic0l.materialaudiobook.data.Book
+import com.l0gic0l.materialaudiobook.data.Journal
+import com.l0gic0l.materialaudiobook.data.SoundShape
+import java.time.LocalTime
 import com.l0gic0l.materialaudiobook.data.Bookmark
 import com.l0gic0l.materialaudiobook.data.Library
 import com.l0gic0l.materialaudiobook.data.Spot
@@ -97,7 +100,7 @@ class Player(private val context: Context, private val library: Library, client:
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val page = info.loadEventInfo.dataSpec.uri.toString().takeIf(YouTube::knows)
             val refused = refusal(info.exception)
-            Log.w(YouTube.TAG, "Loading failed ${info.errorCount} times: ${info.exception}")
+            Journal.note("Player", "Loading failed ${info.errorCount} times: ${info.exception}")
             if (page != null) youtube.forget(page)
             return if (causes(info.exception).any { it is Trouble } || page != null && (refused == null || info.errorCount > 1)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
@@ -137,6 +140,7 @@ class Player(private val context: Context, private val library: Library, client:
                     val away = SystemClock.elapsedRealtime() - pausedAt
                     if (pausedAt > 0 && library.now.prefs.smartRewind) rewindFor(away)?.let { exo.seekTo((exo.currentPosition - it).coerceAtLeast(0)) }
                     pausedAt = 0
+                    began()
                 } else {
                     pausedAt = SystemClock.elapsedRealtime()
                     keep()
@@ -197,6 +201,7 @@ class Player(private val context: Context, private val library: Library, client:
     private fun refusal(e: Throwable): Int? = causes(e).firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }
 
     private fun stopped(words: String) {
+        Journal.note("Player", "Stopped: $words ${exo.playerError?.let { e -> causes(e).joinToString(" < ") { it.toString() } }.orEmpty()}")
         state.update { it.copy(trouble = words, playing = false, loading = false) }
         telling.tryEmit(words)
     }
@@ -225,7 +230,35 @@ class Player(private val context: Context, private val library: Library, client:
     /** Tries again after something went wrong. */
     fun again() { if (state.value.trouble != null) { exo.prepare(); exo.play() } }
 
+    /** Notes where the person begins to listen, to find the way back after nodding off, and starts the timer at bedtime. */
+    private fun began() {
+        val id = state.value.book ?: return
+        val here = spot
+        library.progress(id) {
+            val last = trail.firstOrNull()?.spot
+            if (last != null && last.track == here.track && kotlin.math.abs(last.at - here.at) < 60_000) this else copy(trail = (listOf(Bookmark(System.currentTimeMillis(), here)) + trail).take(20))
+        }
+        val p = library.now.prefs
+        if (p.bedtime && sleeping.value == null && SystemClock.elapsedRealtime() - declined > 6 * 3600_000L && isNight(LocalTime.now().hour, p.bedFrom, p.bedTo)) sleepIn(p.sleepMinutes)
+    }
+
+    /** When the person last turned the timer off by hand. */
+    private var declined = -24 * 3600_000L
+    fun noSleep() { declined = SystemClock.elapsedRealtime(); stayAwake() }
+
+    private var equalizer: Equalizer? = null
+
     private fun boost() {
+        runCatching {
+            equalizer?.release()
+            equalizer = null
+            val shape = library.now.prefs.sound
+            if (shape != SoundShape.PLAIN && exo.audioSessionId != C.AUDIO_SESSION_ID_UNSET) equalizer = Equalizer(0, exo.audioSessionId).apply {
+                val (low, high) = bandLevelRange.let { it[0].toInt() to it[1].toInt() }
+                for (b in 0 until numberOfBands) setBandLevel(b.toShort(), (shape.gain(getCenterFreq(b.toShort()) / 1000) * 100).coerceIn(low, high).toShort())
+                enabled = true
+            }
+        }.onFailure { Journal.note("Player", "No equalizer: $it") }
         val db = library.now.prefs.boost * 3
         runCatching {
             loudness?.release()
@@ -478,6 +511,9 @@ class Player(private val context: Context, private val library: Library, client:
         private const val FADE = 20_000L
         /** Longer than YouTube may take. */
         private const val STUCK = 160_000L
+
+        /** Whether [hour] lies between [from] and [to], over midnight as well. */
+        internal fun isNight(hour: Int, from: Int, to: Int) = if (from <= to) hour in from until to else hour >= from || hour < to
 
         /** How many milliseconds to go back after a pause of [away] ms; null for none. */
         internal fun rewindFor(away: Long): Long? = when {

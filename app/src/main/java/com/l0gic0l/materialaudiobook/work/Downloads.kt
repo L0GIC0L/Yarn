@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.data.Chapter
+import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.await
@@ -107,6 +108,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Journal.note("Download", "${book.title}: $e")
             // A connection that broke off comes back; an answer of "no" stays the same.
             if (e !is Trouble && e is IOException && runAttemptCount < 4) { tell(Fetching(trouble = null)); Result.retry() }
             else { tell(Fetching(waiting = false, trouble = e.message ?: "The download failed.")); Result.failure() }

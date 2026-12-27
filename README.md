@@ -22,23 +22,35 @@ Android 8.0 or later. Each build under Actions has the APKs; most phones take `a
 | LibriVox and the Internet Archive | Search by words, genre and language. Their own torrents can be copied or opened in a torrent client. |
 | Project Gutenberg | 4,840 books read by a computer voice, kept at the Internet Archive. The app says so on each. |
 | Podcasts | Search for books in parts and audio dramas in the directory of Apple, then play from their own feeds. |
+| Old radio plays | Serials and dramas from the collection of the Internet Archive. |
 | Any web address | An audio file, an open folder, WebDAV, a podcast feed, a playlist, or a page about a book. Asks for a name and password when the server does. |
 | OPDS catalogs | Shows the audiobooks in them. |
 | Files and folders of the phone | MP3, M4B and others. Every folder becomes a book. |
-| YouTube, through yt-dlp | Search for long readings, with a Creative Commons filter, or paste a link. Plays right away. Finds the other videos of a book in parts, or you choose them, put them in order, and they are one book. Download only what you may. |
+| YouTube, through yt-dlp | Search for long readings, with a Creative Commons filter, or paste a link. Plays right away. Finds the other videos of a book in parts, or you choose them, put them in order, and they are one book. Splits videos by their chapters. Download only what you may. |
+
+Each place on the Discover page can be switched off in the settings.
 
 A page without audio still gives the title, author, description and cover. Then you choose the files that belong to it.
 
 ## Listening
 
-- Speed for each book, skip silence, voice boost, chapters, bookmarks with notes.
+- Speed for each book, skip silence, voice boost, an equalizer, chapters, bookmarks with notes that can be shared.
 - A sleep timer that fades out, stops at the end of a chapter, and starts again when you shake the phone.
+- At bedtime the timer starts by itself, between the hours you set.
 - Goes back a little after a pause: the longer the pause, the further.
 - Downloads go into the app, or into a folder you choose, with a folder of its own for every book.
 - Skips sponsors and other pieces of YouTube videos, by kind, with a way back. The marks come from [SponsorBlock](https://sponsor.ajay.app), under CC BY-NC-SA 4.0.
-- Keeps the place in every book, with a way back after a jump.
+- Keeps the place in every book, with a way back after a jump, and to where you began to listen on other days.
+- Collections, and covers of your own.
+- On an unfolded phone a book lies beside its list, and the chapters beside the cover.
 - Notification, lock screen, headset buttons, Android Auto, a widget and a shortcut.
 - A daily goal, days in a row, and the week at a glance.
+
+## Backups and the log
+
+Books, places, bookmarks, collections and settings go into one file, by hand or by themselves every day, week or month, into a folder
+you choose. The newest five stay. The log says what the app did and what went wrong; it can be saved by hand or beside each backup.
+It leaves out passwords and keys, but not titles and addresses. The app sends neither anywhere.
 
 ## Your servers
 

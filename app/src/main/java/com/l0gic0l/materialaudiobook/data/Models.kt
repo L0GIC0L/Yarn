@@ -49,6 +49,8 @@ data class Book(
     val torrent: String? = null,
     /** The content:// address of its folder in the one the person chose for downloads. */
     val folder: String? = null,
+    /** The collections the person put it in. */
+    val shelves: List<String> = emptyList(),
 ) {
     val chapters: List<Chapter> by lazy {
         val inside = marks.groupBy { it.track }
@@ -103,6 +105,8 @@ data class Progress(
     /** Its own speed, where it has one. */
     val speed: Float? = null,
     val bookmarks: List<Bookmark> = emptyList(),
+    /** Where the person began to listen lately, the newest first. */
+    val trail: List<Bookmark> = emptyList(),
 ) {
     val started: Boolean get() = heard > 0 && !finished
 }

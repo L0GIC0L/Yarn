@@ -31,7 +31,7 @@ class PhoneFolderTest {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor = MatrixCursor(projection!!).apply {
             val found = if (uri.lastPathSegment == "children") file(uri).listFiles().orEmpty().toList() else listOf(file(uri)).filter { it.exists() }
-            for (f in found) addRow(columnNames.map { if (it == Document.COLUMN_DOCUMENT_ID) f.path else null })
+            for (f in found) addRow(columnNames.map { when (it) { Document.COLUMN_DOCUMENT_ID -> f.path; Document.COLUMN_DISPLAY_NAME -> f.name; else -> null } })
         }
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
         @Suppress("DEPRECATION")
@@ -78,5 +78,25 @@ class PhoneFolderTest {
         note.delete()
         out.delete(folder, emptyList())
         assertFalse(dir.exists())
+    }
+
+    @Test fun `backups take turns, and nothing else is touched`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Robolectric.buildContentProvider(Card::class.java).create(ProviderInfo().apply { authority = "docs" })
+        val root = Files.createTempDirectory("card").toFile()
+        val tree = DocumentsContract.buildTreeDocumentUri("docs", root.path).toString()
+        val out = PhoneFolder(context)
+        val others = listOf("material-audiobook-log-2026-01-01.txt", "material-audiobook-mine.json", "holiday.jpg")
+        for (n in others) File(root, n).writeText("mine")
+        for (day in 1..7) out.write(tree, "material-audiobook-2026-01-0$day.json", "application/json", "$day".toByteArray())
+        out.write(tree, "material-audiobook-2026-01-07.json", "application/json", "again".toByteArray())
+        out.prune(tree, "material-audiobook-", 5)
+        assertEquals((others + (3..7).map { "material-audiobook-2026-01-0$it.json" }).sorted(), root.list()!!.sorted())
+        assertEquals("again", File(root, "material-audiobook-2026-01-07.json").readText())
+    }
+
+    @Test fun `the log keeps names, passwords and keys to itself`() {
+        assertEquals("failed: https://books.example.com/a/b.mp3 then https://www.youtube.com/watch?v=abcdefghijk", Journal.clean("failed: https://me:secret@books.example.com/a/b.mp3?token=123#x then https://www.youtube.com/watch?v=abcdefghijk&pp=1"))
+        assertEquals("nothing here", Journal.clean("nothing here"))
     }
 }

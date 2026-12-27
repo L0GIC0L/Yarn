@@ -7,6 +7,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.l0gic0l.materialaudiobook.data.Journal
 import com.l0gic0l.materialaudiobook.data.Library
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.PhoneFolder
@@ -35,6 +36,11 @@ import kotlinx.coroutines.launch
 /** Holds what there is one of in the app. */
 class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    override fun onCreate() {
+        super.onCreate()
+        Journal.open(File(filesDir, "log"))
+    }
+
     // Lazy, as Android also starts the app for a widget or a download alone.
     val library by lazy { Library(Store(filesDir), File(filesDir, "books"), scope, Dispatchers.IO, PhoneVault(), outside) }
     val outside by lazy { PhoneFolder(this) }
@@ -42,7 +48,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val archive by lazy { Archive(http) }
     val podcasts by lazy { Podcasts(http) }
     val sponsors by lazy { Sponsors(http) }
-    val youtube by lazy { YouTube(this) }
+    val youtube by lazy { YouTube(this).also { it.onChapters = library::split } }
     val links by lazy { Links(http, archive, youtube, folders) }
     private val folders by lazy { Folders(http) }
     val servers by lazy { Servers(http, links, folders) }

@@ -63,17 +63,17 @@ import com.l0gic0l.materialaudiobook.ui.theme.corner
 
 /** The ways to bring in books: an address, files, a folder, or a whole server. [onBook] opens what was added. */
 @Composable
-fun AddSheet(model: AppModel, link: String, onClose: () -> Unit, onBook: (String) -> Unit) {
+fun AddSheet(model: AppModel, link: String, serving: Boolean, onClose: () -> Unit, onBook: (String) -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet({ if (model.busy == null) onClose() }, sheetState = state) { AddPage(model, link, onClose, onBook) }
+    ModalBottomSheet({ if (model.busy == null) onClose() }, sheetState = state) { AddPage(model, link, onClose, onBook, serving) }
 }
 
 @Composable
-internal fun AddPage(model: AppModel, link: String, onClose: () -> Unit, onBook: (String) -> Unit) {
+internal fun AddPage(model: AppModel, link: String, onClose: () -> Unit, onBook: (String) -> Unit, serving: Boolean = false) {
     var address by rememberSaveable { mutableStateOf(link) }
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(false) }
+    var server by rememberSaveable { mutableStateOf(serving) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) model.addFiles(it, onBook) }
     val folder = rememberLauncherForActivityResult(PickFolder()) { if (it != null) { model.addFolder(it); onClose() } }
     AnimatedContent(server, Modifier.verticalScroll(rememberScrollState()).imePadding(), label = "add") { connecting ->

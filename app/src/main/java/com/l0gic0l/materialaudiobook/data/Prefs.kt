@@ -4,6 +4,16 @@ import kotlinx.serialization.Serializable
 
 enum class ShelfSort(val label: String) { RECENT("Recently played"), ADDED("Recently added"), TITLE("Title"), AUTHOR("Author"), LENGTH("Length") }
 
+enum class StartPage(val label: String) { LISTEN("Listen"), LIBRARY("Library"), DISCOVER("Discover") }
+
+/** Shapes of the sound. [gain] is in dB, by the pitch in Hz. */
+enum class SoundShape(val label: String, val gain: (Int) -> Int) {
+    PLAIN("Off", { 0 }),
+    VOICE("Voice", { if (it < 150) -5 else if (it in 900..5000) 4 else 0 }),
+    WARM("Warm", { if (it < 500) 4 else if (it > 4000) -4 else 0 }),
+    BRIGHT("Bright", { if (it > 2500) 5 else if (it < 200) -2 else 0 }),
+}
+
 /** Everything that is set in Settings. */
 @Serializable
 data class UiPrefs(
@@ -48,6 +58,23 @@ data class UiPrefs(
     val smallFiles: Boolean = false,
     /** What SponsorBlock may skip in videos. */
     val skips: Set<SkipKind> = setOf(SkipKind.SPONSOR, SkipKind.SELF, SkipKind.ASK),
+
+    /** The places on Discover that are hidden, by name. */
+    val hidden: Set<String> = emptySet(),
+    val start: StartPage = StartPage.LISTEN,
+    val sound: SoundShape = SoundShape.PLAIN,
+    /** Starts the sleep timer by itself when playing begins between these hours. */
+    val bedtime: Boolean = false,
+    val bedFrom: Int = 22,
+    val bedTo: Int = 6,
+
+    /** The content:// address of the folder backups go to by themselves; empty for none. */
+    val backupTo: String = "",
+    val backupDays: Int = 7,
+    val backupLog: Boolean = true,
+    /** When the last one was written, and what went wrong since. */
+    val backedUp: Long = 0,
+    val backupTrouble: String = "",
 
     val sort: ShelfSort = ShelfSort.RECENT,
     val grid: Boolean = true,

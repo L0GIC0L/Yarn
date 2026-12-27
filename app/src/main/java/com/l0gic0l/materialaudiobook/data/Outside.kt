@@ -67,6 +67,27 @@ class PhoneFolder(private val context: Context) : Outside {
         return to.toString()
     }
 
+    /** The files right inside [tree], by their names. */
+    private fun named(tree: String): Map<String, Uri> {
+        val uri = tree.toUri()
+        return resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)), arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(1).orEmpty(), DocumentsContract.buildDocumentUriUsingTree(uri, c.getString(0))) }
+        }.orEmpty()
+    }
+
+    /** Writes [bytes] into the file [name] right inside [tree], over what it had. */
+    fun write(tree: String, name: String, type: String, bytes: ByteArray) {
+        val uri = tree.toUri()
+        val to = named(tree)[name] ?: DocumentsContract.createDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)), type, name) ?: throw IOException("No file")
+        (resolver.openOutputStream(to, "wt") ?: throw IOException("No file")).use { it.write(bytes) }
+    }
+
+    /** Deletes all but the newest [keep] of the files in [tree] that are called [start] and a date. */
+    fun prune(tree: String, start: String, keep: Int) {
+        val ours = named(tree).filterKeys { Regex(Regex.escape(start) + "\\d{4}-\\d{2}-\\d{2}\\.\\w+").matches(it) }
+        for (old in ours.keys.sortedDescending().drop(keep)) runCatching { DocumentsContract.deleteDocument(resolver, ours.getValue(old)) }
+    }
+
     companion object {
         /** [name] without what cards and other computers do not take in the name of a file. */
         internal fun clean(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]+"), " ").replace(Regex("\\s+"), " ").trim(' ', '.').take(80).trim(' ', '.').ifEmpty { "Audiobook" }

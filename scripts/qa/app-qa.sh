@@ -34,7 +34,7 @@ plays() {
 # Adds the server $1 at port $2, plays Emma from it for a while, and asks it for the place.
 server() {
   local kind=$1 port=$2 name=$3 at
-  tap "Library" --contains
+  tap "Library"
   tap "Add a book"
   tap "A server"
   tap "$kind"
@@ -211,7 +211,7 @@ folder() {
   scroll_to "On Wi-Fi only"
   tap "On Wi-Fi only"
   shot folder-set
-  tap "Library" --contains
+  tap "Library"
   tap "Emma" --contains
   scroll_to "Download"
   tap "Download"

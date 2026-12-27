@@ -66,4 +66,9 @@ class SlicesTest {
         assertArrayEquals(whole, fetch(0, wants = false).second)
         assertEquals(1, ranges.size)
     }
+
+    @Test fun `night goes past midnight`() {
+        assertEquals(listOf(0, 5, 22, 23), (0..23).filter { Player.isNight(it, 22, 6) }.let { listOf(it.first(), it[5], it[6], it.last()) })
+        assertEquals(listOf(1, 2), (0..23).filter { Player.isNight(it, 1, 3) })
+    }
 }
