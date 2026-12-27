@@ -1,5 +1,14 @@
 package com.l0gic0l.materialaudiobook.ui.book
 
+import com.l0gic0l.materialaudiobook.ui.expressive.PopIcon
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -137,8 +146,16 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
     fun choose() = pick.launch(arrayOf("audio/*", "application/ogg", "video/mp4"))
     CoverTheme(rememberCoverHue(cover, title)) {
         val scheme = MaterialTheme.colorScheme
+        val main = rememberLazyListState()
+        val side = rememberLazyListState()
+        // Once the page runs below the bar, the bar has a ground, and the title when that has gone.
+        val under by remember { derivedStateOf { main.canScrollBackward || side.canScrollBackward } }
+        val gone by remember { derivedStateOf { main.firstVisibleItemIndex > 0 } }
+        val ground by animateColorAsState(if (under) scheme.primaryContainer else scheme.primaryContainer.copy(alpha = 0f), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "bar")
         Scaffold(containerColor = scheme.background, topBar = {
-            TopAppBar({}, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } }, windowInsets = appBarInsets, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = scheme.surfaceContainer), actions = {
+            TopAppBar({
+                AnimatedVisibility(gone, enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } }, windowInsets = appBarInsets, colors = TopAppBarDefaults.topAppBarColors(containerColor = ground), actions = {
                 if (book != null) Box {
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }, shape = corner(20.dp)) {
@@ -207,8 +224,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
             }
             BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to scheme.primaryContainer, 0.5f to scheme.background))) {
                 val space = PaddingValues(start = 16.dp, end = 16.dp, top = room.calculateTopPadding(), bottom = 28.dp)
-                if (maxWidth < 700.dp) LazyColumn(Modifier.fillMaxSize(), contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head(); parts() }
-                else HingeSplit(true, currentFold().hinge, first = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head() } }, second = { m -> LazyColumn(m, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { parts() } })
+                if (maxWidth < 700.dp) LazyColumn(Modifier.fillMaxSize(), main, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head(); parts() }
+                else HingeSplit(true, currentFold().hinge, first = { m -> LazyColumn(m, main, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { head() } }, second = { m -> LazyColumn(m, side, contentPadding = space, horizontalAlignment = Alignment.CenterHorizontally) { parts() } })
             }
         }
         if (placing && mine != null) SeriesSheet(model, listOf(mine)) { placing = false }
@@ -251,7 +268,7 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             return@Column
         }
         Button({ if (playing) model.player.toggle() else { model.play(book); onPlayer() } }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
-            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(28.dp))
+            PopIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(28.dp))
             Text(if (playing) "Pause" else if (book.isShow && !p.started) "Latest episode" else if (p.finished) "Listen again" else if (p.started) "Continue" else "Listen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
         }
         if (p.started) Column(Modifier.padding(horizontal = 6.dp)) {

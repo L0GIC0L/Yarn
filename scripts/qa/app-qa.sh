@@ -13,7 +13,26 @@ PKG=io.github.l0gic0l.materialaudiobook
 CODE=com.l0gic0l.materialaudiobook
 . "$(dirname "$0")/lib.sh"
 
-type_in() { tap "$1" --contains && adb shell input text "${2// /%s}" && sleep 1; }
+# Writes $2 into the field $1, and looks whether it arrived: a busy emulator can lose the last letters. That is said, with what
+# Android has to say about it, and tried once more. Losing them twice is a failure.
+type_in() {
+  local try i
+  tap "$1" --contains || return 1
+  for try in 1 2; do
+    adb shell input text "${2// /%s}"
+    sleep 1
+    [ "$1" = Password ] && return 0 # Shown as dots.
+    for i in 1 2 3 4 5; do dump; find_node "$2" --contains >/dev/null && return 0; sleep 1; done
+    log "not all of '$2' arrived (try $try)"
+    grep -iE "dropping event|dropped event|stale|input dispatching timed out" "$OUT/logcat.txt" | tail -n 5 | sed 's/^/     /'
+    adb shell input keyevent 123 # To the end, and then away with it.
+    adb shell input keyevent $(printf '67 %.0s' $(seq 1 ${#2}))
+    sleep 2
+  done
+  picture "fail-$FAILS"
+  fail "'$2' could not be written"
+  return 1
+}
 # Shares an address with the app, as a browser does.
 share() { adb shell am start -a android.intent.action.SEND -t text/plain -n "$PKG/$CODE.MainActivity" --es android.intent.extra.TEXT "$1" >/dev/null; sleep 2; }
 scroll_up() { for _ in 1 2 3; do adb shell input swipe $((W / 2)) $((H * 4 / 10)) $((W / 2)) $((H * 8 / 10)) 300; done; sleep 1.5; }
@@ -58,6 +77,8 @@ server() {
   local kind=$1 port=$2 name=$3 at
   tap "Library"
   tap "Add a book"
+  # Android 8 gives the field for a link the focus, and its keyboard covers what is below.
+  dump; find_node "Server" >/dev/null || back
   tap "Server"
   tap "$kind"
   type_in "Address, such as" "10.0.2.2:$port"
@@ -221,6 +242,8 @@ server "Jellyfin" 8096 jellyfin
 folder() {
   adb shell mkdir -p /sdcard/Audiobooks
   tap "Settings"
+  scroll_to "Downloads and storage"
+  tap "Downloads and storage"
   scroll_to "Download folder"
   tap "Download folder"
   sleep 3
@@ -228,15 +251,19 @@ folder() {
   scroll_to "Audiobooks"
   tap "Audiobooks"
   dump
-  if find_node "Use this folder" --contains >/dev/null; then tap "Use this folder" --contains; tap "Allow" --contains; else tap "Select" --contains; fi
+  if find_node "Use this folder" --contains >/dev/null; then tap "Use this folder" --contains; tap "Allow" --contains --bottom; else tap "Select" --contains; fi
   expect "Audiobooks"
   scroll_to "On Wi-Fi only"
   tap "On Wi-Fi only"
   shot folder-set
-  tap "Library"
+  # Settings has a page of that name too, and the tab is below it.
+  tap "Library" --bottom
   tap "Emma" --contains
   scroll_to "Download"
   tap "Download"
+  # Android 13 and later asks once whether the app may tell about its downloads.
+  sleep 2; dump
+  if find_node "to send you notifications" --contains >/dev/null; then tap "Allow"; fi
   for _ in $(seq 1 40); do adb shell find /sdcard/Audiobooks -type f | grep -q . && break; sleep 2; done
   sleep 5
   if adb shell find /sdcard/Audiobooks -type f -size +10k | grep -q "Emma"; then log "ok: the download is in the chosen folder"; else fail "nothing is in the chosen folder"; fi

@@ -1,5 +1,12 @@
 package com.l0gic0l.materialaudiobook.ui.library
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.l0gic0l.materialaudiobook.ui.expressive.arriving
+import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
+import com.l0gic0l.materialaudiobook.ui.expressive.Badge
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -190,14 +196,16 @@ fun LibraryScreen(model: AppModel, onBook: (String) -> Unit, onAdd: () -> Unit, 
                 }
                 val numbered = pile?.series == true
                 val room = if (chosen != null) 148.dp else 104.dp
-                if (shown.isEmpty()) Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text(if (filter == Filter.ALL && words.isNullOrBlank()) view.nothing else "No book fits.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+                if (shown.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    val none = filter == Filter.ALL && words.isNullOrBlank()
+                    ShapeBadge(if (none) Icons.AutoMirrored.Rounded.LibraryBooks else Icons.Rounded.SearchOff, Badge.COOKIE, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 96.dp)
+                    Text(if (none) view.nothing else "No book fits.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
                 } else if (shelf.prefs.grid) LazyVerticalGrid(GridCells.Adaptive(shelf.prefs.coverSize.wide.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, room), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Count(shown, view) }
-                    items(shown, key = { it.id }) { p -> Tile(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), Modifier.animateItem(), { toggle(p) }) { touch(p) } }
+                    itemsIndexed(shown, key = { _, p -> p.id }) { i, p -> Tile(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), Modifier.animateItem().first(i), { toggle(p) }) { touch(p) } }
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, room), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     item { Count(shown, view) }
-                    itemsIndexed(shown, key = { _, p -> p.id }) { i, p -> Line(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), stackShape(i, shown.size), Modifier.animateItem(), { toggle(p) }) { touch(p) } }
+                    itemsIndexed(shown, key = { _, p -> p.id }) { i, p -> Line(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), stackShape(i, shown.size), Modifier.animateItem().first(i), { toggle(p) }) { touch(p) } }
                 }
             }
             if (picked != null) Deeds(picked, shelf, Modifier.align(Alignment.BottomCenter)) { a ->
@@ -284,6 +292,10 @@ private fun Count(shown: List<Pile>, view: View) {
     val groups = if (view == View.BOOKS || shown.none { it.name.isNotEmpty() }) null else when (view) { View.SERIES -> "${shown.size} series"; View.AUTHORS -> if (shown.size == 1) "1 author" else "${shown.size} authors"; else -> if (shown.size == 1) "1 category" else "${shown.size} categories" }
     Text(listOfNotNull(groups, if (books.size == 1) "1 book" else "${books.size} books", span(length).takeIf { length > 0 }).joinToString(", "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
 }
+
+/** The first screenful rises into place. What a scroll brings is there at once. */
+@Composable
+private fun Modifier.first(index: Int) = if (index < 12) arriving(index) else this
 
 /** The covers of a pile: one alone, or the first ones side by side. */
 @Composable
