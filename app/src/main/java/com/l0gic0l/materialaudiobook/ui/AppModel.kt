@@ -53,7 +53,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun tell(text: String, action: String? = null, act: () -> Unit = {}) { notices.trySend(Notice(text, action, act)) }
 
     init {
-        viewModelScope.launch { player.messages.collect { tell(it) } }
+        viewModelScope.launch { player.messages.collect { tell(it, "Try again", player::again) } }
     }
 
     private val scope get() = viewModelScope

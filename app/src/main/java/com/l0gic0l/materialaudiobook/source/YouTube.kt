@@ -1,6 +1,7 @@
 package com.l0gic0l.materialaudiobook.source
 
 import android.content.Context
+import android.util.Log
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Chapter
 import com.l0gic0l.materialaudiobook.data.Origin
@@ -11,9 +12,12 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -58,22 +62,34 @@ class YouTube(private val context: Context) {
     /** Long videos that fit [wish]. Before anyone has typed, readings of LibriVox, which are in the public domain. */
     suspend fun search(wish: Wish, page: Int = 1): List<Hit> {
         prepare()
-        val request = YoutubeDLRequest(searchOf(wish)).addOption("-J").addOption("--flat-playlist").addOption("--no-warnings").addOption("--playlist-items", "${(page - 1) * PAGE + 1}-${page * PAGE}")
+        val request = ask(searchOf(wish)).addOption("-J").addOption("--flat-playlist").addOption("--playlist-items", "${(page - 1) * PAGE + 1}-${page * PAGE}")
         return hitsOf(answer(request))
     }
 
-    private suspend fun answer(request: YoutubeDLRequest): JsonObject = run(request, UUID.randomUUID().toString()) { }.let { parse(it.substring(it.indexOf('{').coerceAtLeast(0))) }
+    /** YouTube's player is a puzzle that takes a phone many seconds, so its solution is kept. Without a folder for it, it would be solved each time. */
+    private fun ask(url: String) = YoutubeDLRequest(url).addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path).addOption("--no-warnings").addOption("--socket-timeout", "20").addOption("--extractor-retries", "1")
 
-    /** Where the sound of a video is for the next hours, and the [headers] to ask for it with. */
-    data class Sound(val url: String, val headers: Map<String, String>, val until: Long)
+    private suspend fun answer(request: YoutubeDLRequest): JsonObject {
+        val start = System.currentTimeMillis()
+        val said = withTimeoutOrNull(LIMIT) { run(request, UUID.randomUUID().toString()) { } } ?: throw Trouble("YouTube did not answer in time. Try again.")
+        Log.i(TAG, "yt-dlp answered after ${System.currentTimeMillis() - start} ms")
+        return withContext(Dispatchers.Default) { parse(said.substring(said.indexOf('{').coerceAtLeast(0))) }
+    }
+
+    /** Where the sound of a video is, and the [headers] to ask for it with. It works after [from], when the time for ads is over, and before [until]. */
+    data class Sound(val url: String, val headers: Map<String, String>, val from: Long, val until: Long)
 
     private val sounds = ConcurrentHashMap<String, Sound>()
 
     suspend fun sound(url: String): Sound {
-        sounds[url]?.takeIf { it.until > System.currentTimeMillis() }?.let { return it }
-        prepare()
-        val j = answer(YoutubeDLRequest(url).addOption("-J").addOption("-f", "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]").addOption("--no-playlist").addOption("--no-warnings"))
-        return soundOf(j, System.currentTimeMillis()).also { sounds[url] = it }
+        val known = sounds[url]?.takeIf { it.until > System.currentTimeMillis() }
+        val sound = known ?: run {
+            prepare()
+            soundOf(answer(ask(url).addOption("-J").addOption("-f", SOUND).addOption("--no-playlist")), System.currentTimeMillis()).also { sounds[url] = it }
+        }
+        // YouTube refuses who comes too early.
+        delay((sound.from - System.currentTimeMillis()).coerceIn(0, 60_000))
+        return sound
     }
 
     /** Asks anew the next time, because the address no longer works. */
@@ -82,14 +98,18 @@ class YouTube(private val context: Context) {
     /** What a video or a playlist holds. */
     suspend fun book(url: String): Book {
         prepare()
-        return bookOf(answer(YoutubeDLRequest(url).addOption("-J").addOption("--flat-playlist").addOption("--no-warnings")), url)
+        val j = answer(ask(url).addOption("-J").addOption("--flat-playlist").addOption("-f", SOUND).addOption("--ignore-no-formats-error"))
+        val book = bookOf(j, url)
+        // The answer about one video already says where its sound is, which saves asking again when it is played.
+        if (book.tracks.size == 1 && j.words("url")?.startsWith("https") == true) runCatching { sounds[book.tracks[0].url] = soundOf(j, System.currentTimeMillis()) }
+        return book
     }
 
     /** Fetches the audio of the video at [url] into [folder], under [name] and an ending that fits it. */
     suspend fun download(url: String, folder: File, name: String, onPart: (Float) -> Unit): File {
         prepare()
         folder.mkdirs()
-        val request = YoutubeDLRequest(url).addOption("-f", "bestaudio[ext=m4a]/bestaudio").addOption("--no-playlist").addOption("--no-mtime").addOption("--fixup", "never")
+        val request = ask(url).addOption("-f", "bestaudio[ext=m4a]/bestaudio").addOption("--no-playlist").addOption("--no-mtime").addOption("--fixup", "never")
             .addOption("-o", "${folder.path}/$name.%(ext)s")
         run(request, UUID.randomUUID().toString()) { if (it in 0f..100f) onPart(it / 100) }
         return folder.listFiles()?.firstOrNull { it.nameWithoutExtension == name && it.extension != "part" && it.extension != "ytdl" } ?: throw Trouble("YouTube gave no audio for that video.")
@@ -103,6 +123,10 @@ class YouTube(private val context: Context) {
     }
 
     companion object {
+        internal const val TAG = "YouTube"
+        /** One request of a slow phone, with the puzzle and all. */
+        private const val LIMIT = 90_000L
+        private const val SOUND = "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]"
         private const val CHECKED = "checked"
         private const val WEEK = 7L * 24 * 3600 * 1000
 
@@ -136,7 +160,8 @@ class YouTube(private val context: Context) {
         internal fun soundOf(j: JsonObject, now: Long): Sound {
             val url = j.words("url") ?: throw Trouble("YouTube gave no audio for that video.")
             val until = url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull()?.let { it * 1000 - 600_000 } ?: (now + 3_600_000)
-            return Sound(url, j.obj("http_headers")?.let { h -> h.keys.associateWith { h.words(it).orEmpty() } }.orEmpty(), until)
+            val from = j.words("available_at")?.toDoubleOrNull()?.let { (it * 1000).toLong() } ?: 0
+            return Sound(url, j.obj("http_headers")?.let { h -> h.keys.associateWith { h.words(it).orEmpty() } }.orEmpty(), from, until)
         }
 
         private fun pictureOf(all: List<JsonElement>): String? = all.mapNotNull { it as? JsonObject }.maxByOrNull { it.words("width")?.toIntOrNull() ?: 0 }?.words("url")

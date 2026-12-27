@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -18,6 +19,7 @@ import androidx.media3.common.Player as Media3Player
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -26,6 +28,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Bookmark
@@ -52,8 +56,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
-/** What is going on. [playing] means it should be playing, also while it still loads. */
-data class Now(val book: String? = null, val track: Int = 0, val playing: Boolean = false, val loading: Boolean = false, val speed: Float = 1f)
+/** What is going on. [playing] means it should be playing, also while it still loads. [trouble] says why it stopped by itself. */
+data class Now(val book: String? = null, val track: Int = 0, val playing: Boolean = false, val loading: Boolean = false, val speed: Float = 1f, val trouble: String? = null)
 
 /** When to stop: after some time, or at the end of the chapter when [left] is null. */
 data class Sleep(val left: Long?, val whole: Long)
@@ -82,13 +86,24 @@ class Player(private val context: Context, private val library: Library, client:
 
     private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(400L shl 20), StandaloneDatabaseProvider(context)) }
 
+    /** How often to try again. An answer in words stays the same, and asking YouTube takes long enough once. */
+    private val patience = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val page = info.loadEventInfo.dataSpec.uri.toString().takeIf(YouTube::knows)
+            val refused = refusal(info.exception)
+            Log.w(YouTube.TAG, "Loading failed ${info.errorCount} times: ${info.exception}")
+            if (page != null) youtube.forget(page)
+            return if (causes(info.exception).any { it is Trouble } || page != null && (refused == null || info.errorCount > 1)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
+    }
+
     val exo: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // Files of the phone go past the cache, which only keeps what came over the network.
-                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory(OkHttpDataSource.Factory(client), ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
+                DefaultDataSource.Factory(context, { CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(ResolvingDataSource.Factory({ Slices(OkHttpDataSource.Factory(client).createDataSource()) }, ::whereSoundIs)).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource() }),
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
-            ),
+            ).setLoadErrorHandlingPolicy(patience),
         )
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 5 * 60_000, 1_500, 3_000).build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
@@ -108,7 +123,7 @@ class Player(private val context: Context, private val library: Library, client:
     init {
         exo.addListener(object : Media3Player.Listener {
             override fun onEvents(player: Media3Player, events: Media3Player.Events) {
-                state.update { it.copy(track = exo.currentMediaItemIndex, playing = exo.playWhenReady && exo.playbackState != Media3Player.STATE_ENDED && exo.playerError == null, loading = exo.playbackState == Media3Player.STATE_BUFFERING, speed = exo.playbackParameters.speed) }
+                state.update { it.copy(track = exo.currentMediaItemIndex, playing = exo.playWhenReady && exo.playbackState != Media3Player.STATE_ENDED && exo.playerError == null, loading = exo.playbackState == Media3Player.STATE_BUFFERING, speed = exo.playbackParameters.speed, trouble = if (exo.playbackState == Media3Player.STATE_IDLE) it.trouble else null) }
             }
 
             override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
@@ -126,7 +141,7 @@ class Player(private val context: Context, private val library: Library, client:
 
             override fun onIsPlayingChanged(isPlaying: Boolean) = if (isPlaying) tick() else { ticking?.cancel(); keep() }
 
-            override fun onPlaybackStateChanged(s: Int) { if (s == Media3Player.STATE_ENDED && exo.mediaItemCount > 0) finished() }
+            override fun onPlaybackStateChanged(s: Int) { if (s == Media3Player.STATE_BUFFERING) watch() else watching?.cancel(); if (s == Media3Player.STATE_ENDED && exo.mediaItemCount > 0) finished() }
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (reason == Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) keep()
@@ -139,15 +154,18 @@ class Player(private val context: Context, private val library: Library, client:
                 val gone = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION
                 // The address of a video's sound can end early.
                 book?.tracks?.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.page }?.let { youtube.forget(it.url) }
-                val said = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is Trouble }?.message
+                val said = causes(error).firstOrNull { it is Trouble }?.message
+                val refused = refusal(error)
+                val video = book?.tracks?.getOrNull(exo.currentMediaItemIndex)?.let { it.page && it.file == null } == true
                 val words = when {
                     said != null -> said
+                    video && refused != null -> "YouTube refuses the sound of this video ($refused). Try later, or update yt-dlp in Settings."
                     error.errorCode in 2000..2999 && gone -> "The file of this part is gone."
                     error.errorCode in 2000..2999 && book?.onDevice != true -> "Can't reach the audio. Check your connection, or download the book."
                     error.errorCode in 2000..2999 -> "The file could not be read."
                     else -> "This phone can't play that file."
                 }
-                telling.tryEmit(words)
+                stopped(words)
             }
         })
         scope.launch {
@@ -166,6 +184,40 @@ class Player(private val context: Context, private val library: Library, client:
         val sound = try { runBlocking { youtube.sound(page) } } catch (e: InterruptedException) { throw InterruptedIOException().apply { initCause(e) } }
         return asked.buildUpon().setUri(sound.url).setHttpRequestHeaders(asked.httpRequestHeaders + sound.headers).build()
     }
+
+    private fun causes(e: Throwable) = generateSequence(e) { it.cause }
+
+    /** The number a server refused with. */
+    private fun refusal(e: Throwable): Int? = causes(e).firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }
+
+    private fun stopped(words: String) {
+        state.update { it.copy(trouble = words, playing = false, loading = false) }
+        telling.tryEmit(words)
+    }
+
+    private var watching: Job? = null
+
+    /** Nobody should look at a turning wheel forever. */
+    private fun watch() {
+        watching?.cancel()
+        watching = scope.launch {
+            var had = exo.totalBufferedDuration
+            var since = SystemClock.elapsedRealtime()
+            while (isActive) {
+                delay(2_000)
+                val has = exo.totalBufferedDuration
+                if (has != had) { had = has; since = SystemClock.elapsedRealtime() }
+                if (SystemClock.elapsedRealtime() - since < STUCK) continue
+                exo.pause()
+                exo.stop()
+                stopped("The sound does not arrive. Check your connection and try again.")
+                break
+            }
+        }
+    }
+
+    /** Tries again after something went wrong. */
+    fun again() { if (state.value.trouble != null) { exo.prepare(); exo.play() } }
 
     private fun boost() {
         val db = library.now.prefs.boost * 3
@@ -216,7 +268,7 @@ class Player(private val context: Context, private val library: Library, client:
         when {
             now.book == null -> library.now.current.firstOrNull()?.let { open(it) }
             now.playing -> exo.pause()
-            exo.playbackState == Media3Player.STATE_ENDED || exo.playerError != null || exo.playbackState == Media3Player.STATE_IDLE -> book?.let { b -> if (exo.playerError != null) { exo.prepare(); exo.play() } else open(b) }
+            exo.playbackState == Media3Player.STATE_ENDED || exo.playbackState == Media3Player.STATE_IDLE -> book?.let { b -> if (now.trouble != null) again() else open(b) }
             else -> exo.play()
         }
     }
@@ -385,6 +437,8 @@ class Player(private val context: Context, private val library: Library, client:
 
     companion object {
         private const val FADE = 20_000L
+        /** Longer than YouTube may take. */
+        private const val STUCK = 160_000L
 
         /** How many milliseconds to go back after a pause of [away] ms; null for none. */
         internal fun rewindFor(away: Long): Long? = when {

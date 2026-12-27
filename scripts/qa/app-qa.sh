@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Drives Material Audiobook on a running emulator with adb: finds a book at LibriVox and plays it, pastes an address of
 # the Internet Archive, signs in to a real Audiobookshelf and a real Jellyfin, plays from both, and asks them where the
-# person is. Usage: app-qa.sh <apk> <output dir> <phone>. Exits 1 if any step failed, or the app crashed or hung.
+# person is. Usage: app-qa.sh <apk> <output dir> <phone> [youtube|rest]. Exits 1 if any step failed, or the app crashed or hung.
 # The servers are those of servers.py; the emulator reaches the machine it runs on at 10.0.2.2.
 set -u
 APK=$1
 OUT=$2
 PHONE=${3:-pixel_6}
+# YouTube has a run of its own, so that its outcome is there soon.
+PART=${4:-all}
 PKG=io.github.l0gic0l.materialaudiobook
 CODE=com.l0gic0l.materialaudiobook
 . "$(dirname "$0")/lib.sh"
@@ -60,13 +62,40 @@ server() {
   back
 }
 
-# Searches YouTube, then plays and downloads a film under Creative Commons, whose link is pasted. YouTube turns some
-# machines away, those of GitHub among them. That is said as it is, and is no failure of the app.
+# What the app wrote down about YouTube.
+youtube_log() { adb logcat -d -s YouTube:V ExoPlayerImplInternal:E | tail -n 40 | sed 's/^/     /'; }
+# Presses Listen on the page of a video and waits until its sound has run for a while. YouTube turns some machines away,
+# those of GitHub among them. That is said as it is, and is no failure of the app.
+video() {
+  local at=""
+  for _ in $(seq 1 60); do
+    dump
+    find_node "Download" >/dev/null && break
+    if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube gives out no video to this machine ($1)"; youtube_log; return 1; fi
+    sleep 2
+  done
+  tap "Listen" --top
+  for _ in $(seq 1 90); do
+    dump
+    if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; return 1; fi
+    adb shell dumpsys media_session | tr -d '\r' | grep -A 40 "$PKG" | grep -qE "state=PLAYING|state=3," && break
+    sleep 1
+  done
+  sleep 20
+  shot "$2"
+  pause
+  at=$(adb shell dumpsys media_session | tr -d '\r' | grep -A 40 "$PKG" | grep -oE " position=[0-9]+" | head -n 1 | grep -oE "[0-9]+")
+  youtube_log
+  if [ "${at:-0}" -gt 10000 ]; then log "ok: $1 plays, and is at $at ms"; else fail "$1 does not play, and is at '$at' ms"; fi
+  tap "Close the player"
+}
+
+# Searches YouTube and plays what it finds first, then plays and downloads a film under Creative Commons, whose link is pasted.
 youtube() {
   local answer=""
   tap "Discover"
   tap "YouTube"
-  tap "Clear"
+  find_node "Clear" >/dev/null && tap "Clear"
   for _ in $(seq 1 60); do
     dump
     if find_node "LibriVox Audiobooks" --contains >/dev/null; then answer=yes; break; fi
@@ -76,27 +105,20 @@ youtube() {
   shot youtube
   if [ -z "$answer" ]; then
     if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube turns this machine away"; else fail "no answer from YouTube"; fi
+    youtube_log
     return
   fi
   log "ok: YouTube suggests readings"
+  tap "LibriVox Audiobooks" --contains
+  video "the first reading found" youtube-found
+  back
   tap "Creative Commons only"
   sleep 12
   shot youtube-free
   share "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
   tap "Add this address"
-  for _ in $(seq 1 40); do
-    dump
-    find_node "Download" >/dev/null && break
-    if find_node "wants proof" --contains >/dev/null; then log "BLOCKED: YouTube searches here, but gives out no video"; adb shell input keyevent 4; back; return; fi
-    sleep 2
-  done
+  video "a pasted video" youtube-player || { back; return; }
   expect "Blender" --contains
-  tap "Listen" --top
-  plays "a video of YouTube"
-  sleep 5
-  shot youtube-player
-  pause
-  tap "Close the player"
   tap "Download"
   for _ in $(seq 1 60); do dump && ! find_node "Download" --contains >/dev/null && break; sleep 2; done
   if find_node "Download" --contains >/dev/null; then fail "the download of the video did not end"; else log "ok: the video is downloaded"; fi
@@ -109,8 +131,15 @@ adb shell am start -n "$PKG/$CODE.MainActivity" >/dev/null
 expect "Find your first book"
 shot first-start
 
-# LibriVox, live.
 tap "Browse LibriVox"
+if [ "$PART" = youtube ]; then
+  youtube
+  check_log
+  finish
+  exit
+fi
+
+# LibriVox, live.
 type_in "Title, author or subject" "time machine wells"
 back
 expect "G. Wells" --contains
@@ -160,7 +189,7 @@ found "Podcasts" "magnus archives" "Rusty Quill" podcasts
 server "Audiobookshelf" 13378 audiobookshelf
 server "Jellyfin" 8096 jellyfin
 
-youtube
+[ "$PART" = all ] && youtube
 
 tap "Listen"
 expect "Continue listening"

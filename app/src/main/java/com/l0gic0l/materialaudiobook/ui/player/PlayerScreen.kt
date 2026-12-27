@@ -271,6 +271,13 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
                 Text(if (length > 0) "-${clock(length - (dragged?.let { (it * length).toLong() } ?: inside))}" else "", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
+        val trouble = now.trouble?.takeIf { now.book == book.id }
+        if (trouble != null) Column(Modifier.widthIn(max = 520.dp).padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(trouble, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = scheme.error)
+            FilledTonalButton({ tick(); model.player.again() }, Modifier.padding(top = 6.dp)) { Text("Try again") }
+        } else if (playing && now.loading && book.tracks.getOrNull(spot.track)?.let { it.page && it.file == null } == true) {
+            Text("Asking YouTube. The first time can take a minute.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = scheme.onSurfaceVariant)
+        }
         AnimatedVisibility(left != null) {
             FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.padding(top = 6.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Text("Back to where you were", modifier = Modifier.padding(start = 8.dp)) }
         }
