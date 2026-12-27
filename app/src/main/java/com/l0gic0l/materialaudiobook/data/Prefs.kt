@@ -40,6 +40,8 @@ data class UiPrefs(
     val sleepMinutes: Int = 30,
     val goalMinutes: Int = 30,
 
+    /** The content:// address of the folder downloads go to; empty while they stay inside the app. */
+    val folder: String = "",
     val wifiOnly: Boolean = true,
     val downloadOnAdd: Boolean = false,
     val deleteFinished: Boolean = false,

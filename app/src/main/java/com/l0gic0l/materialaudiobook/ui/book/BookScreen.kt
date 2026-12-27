@@ -132,6 +132,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             if (shelf.of(mine).started) entry("Start over") { model.play(mine, Spot()) }
                             entry("Edit title and author") { editing = true }
                             entry("Add audio files") { choose() }
+                            // A feed or a server has its own order.
+                            if (mine.tracks.size > 1 && mine.origin != Origin.FEED && mine.origin != Origin.SERVER) entry("Arrange the parts") { model.arrange(mine) }
                             if (mine.origin == Origin.FEED) entry("Look for new parts") { model.renew(mine) }
                             if (mine.tracks.any { it.file != null }) entry("Delete the download (${megabytes(mine.bytes)})") { model.deleteDownloads(mine) }
                         }
@@ -245,11 +247,11 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
 private fun Others(model: AppModel, book: Book) {
     val found = model.series[book.id]
     LaunchedEffect(book.id) { if (found == null && Parts.numbers(book.tracks[0].title).isNotEmpty()) model.findParts(book) }
-    OutlinedButton({ if (found?.parts?.isNotEmpty() == true) model.openGather(found) else model.findParts(book) }, modifier = Modifier.fillMaxWidth().height(52.dp), enabled = found?.searching != true, shapes = ButtonDefaults.shapes()) {
+    val count = found?.taken?.size ?: 0
+    OutlinedButton({ model.openParts(book) }, modifier = Modifier.fillMaxWidth().height(52.dp), shapes = ButtonDefaults.shapes()) {
         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(20.dp))
-        Text(if (found == null || found.trouble != null) "Find the other parts" else if (found.searching) "Looking for the other parts" else "One book of ${found.parts.count { it.on }} parts", modifier = Modifier.padding(start = 8.dp))
+        Text(if (found?.searching == true) "Looking for the other parts" else if (count > 1) "One book of $count parts" else "Find the other parts", modifier = Modifier.padding(start = 8.dp))
     }
-    found?.trouble?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)) }
 }
 
 /** The Internet Archive's own torrent of an item, for whoever would rather fetch it that way. */

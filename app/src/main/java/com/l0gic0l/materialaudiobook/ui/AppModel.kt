@@ -1,6 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -11,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.l0gic0l.materialaudiobook.AudiobookApp
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Origin
+import com.l0gic0l.materialaudiobook.data.PhoneFolder
 import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.data.SourceKind
 import com.l0gic0l.materialaudiobook.data.Spot
@@ -42,8 +44,15 @@ class Notice(val text: String, val action: String? = null, val until: Long = Lon
 /** A book that is looked at without being in the library. */
 data class Preview(val hit: Hit, val source: Source? = null, val book: Book? = null, val trouble: String? = null)
 
-/** A book that is being put together from several videos. */
-data class Gather(val title: String = "", val author: String = "", val parts: List<Part> = emptyList(), val searching: Boolean = false, val trouble: String? = null)
+/**
+ * A book that is being put together from several videos. Those that are taken come first, in the order of the book. [from]
+ * is the page of the video it began with, and [book] the one in the library whose parts these are.
+ */
+data class Gather(val title: String = "", val author: String = "", val parts: List<Part> = emptyList(), val searching: Boolean = false, val trouble: String? = null, val from: String? = null, val book: String? = null, val videos: Boolean = true) {
+    val taken: List<Hit> get() = parts.filter { it.on }.map { it.hit }
+    val others: List<Hit> get() = parts.filter { !it.on }.map { it.hit }
+    fun with(taken: List<Hit>, others: List<Hit> = this.others) = copy(parts = taken.map { Part(it) } + others.filter { h -> taken.none { it.id == h.id } }.distinctBy { it.id }.map { Part(it, false) })
+}
 
 /** What a search has found so far. */
 data class Finds(val wish: Wish = Wish(), val hits: List<Hit> = emptyList(), val page: Int = 0, val loading: Boolean = false, val end: Boolean = false, val trouble: String? = null)
@@ -71,33 +80,50 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     // Search
 
-    var finds by mutableStateOf(Finds())
-        internal set
-    private var searching: Job? = null
+    private val found = mutableStateMapOf<Place, Finds>()
+    private val searches = HashMap<Place, Job>()
+
+    /** Where the person looks now. */
+    var place by mutableStateOf(Place.LIBRIVOX)
+        private set
+    fun findsOf(place: Place): Finds = found[place] ?: Finds(Wish(place = place))
+    var finds: Finds
+        get() = findsOf(place)
+        internal set(new) { place = new.wish.place; found[place] = new }
+
+    /** Turns to another [place], and looks for the same words there. */
+    fun turnTo(place: Place) {
+        val last = finds.wish
+        this.place = place
+        val there = findsOf(place)
+        val wish = there.wish.copy(words = last.words, genre = last.genre, tongue = last.tongue)
+        if (wish != there.wish || there.page == 0 && !there.loading) search(wish)
+    }
 
     /** Looks for [wish]; with [typing] it waits until the person has stopped. */
     fun search(wish: Wish, typing: Boolean = false) {
-        searching?.cancel()
+        searches[wish.place]?.cancel()
         finds = Finds(wish, loading = true)
-        searching = scope.launch { if (typing) delay(if (wish.place == Place.YOUTUBE || wish.place == Place.PODCASTS) 900 else 450); more(wish, 1) }
+        searches[wish.place] = scope.launch { if (typing) delay(if (wish.place == Place.YOUTUBE || wish.place == Place.PODCASTS) 900 else 450); more(wish, 1) }
     }
 
-    fun searchOn() {
-        if (finds.loading || finds.end) return
-        finds = finds.copy(loading = true, trouble = null)
-        searching = scope.launch { more(finds.wish, finds.page + 1) }
+    fun searchOn(place: Place = this.place) {
+        val now = findsOf(place)
+        if (now.loading || now.end || now.page == 0) return
+        found[place] = now.copy(loading = true, trouble = null)
+        searches[place] = scope.launch { more(now.wish, now.page + 1) }
     }
 
     private suspend fun more(wish: Wish, page: Int) {
-        finds = try {
+        found[wish.place] = try {
             val new = when (wish.place) {
                 Place.YOUTUBE -> app.youtube.search(wish, page)
                 Place.PODCASTS -> app.podcasts.search(wish, page)
                 Place.LIBRIVOX, Place.GUTENBERG -> app.archive.search(wish, page)
             }
-            finds.copy(hits = (finds.hits + new).distinctBy { it.id }, page = page, loading = false, end = new.isEmpty(), trouble = null)
+            findsOf(wish.place).copy(hits = (findsOf(wish.place).hits + new).distinctBy { it.id }, page = page, loading = false, end = new.isEmpty(), trouble = null)
         } catch (e: Exception) {
-            finds.copy(loading = false, trouble = trouble(e))
+            findsOf(wish.place).copy(loading = false, trouble = trouble(e))
         }
     }
 
@@ -159,32 +185,83 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (series[id]?.searching == true || series[id]?.parts?.isNotEmpty() == true) return
         val track = book.tracks.singleOrNull()?.takeIf { it.page } ?: return
         val seed = Hit(idOf("yt", track.url.substringAfter("v=").substringBefore('&')), track.title, book.author, book.cover, track.seconds, Origin.YOUTUBE, track.url)
-        series[id] = Gather(searching = true)
+        val start = Gather(titleOf(listOf(seed)), book.author, listOf(Part(seed)), from = id, book = id.takeIf { library.now.book(it) != null })
+        series[id] = start.copy(searching = true)
         scope.launch {
-            series[id] = try {
-                val parts = app.youtube.parts(seed)
-                if (parts.count { it.on } < 2) Gather(trouble = "Found no other parts on that channel. To choose them yourself, hold a video on Discover, then touch the others.") else Gather(titleOf(listOf(seed)), book.author, parts)
-            } catch (e: Exception) {
-                Gather(trouble = trouble(e))
+            val done = try { start.copy(parts = app.youtube.parts(seed)) } catch (e: Exception) { start.copy(trouble = trouble(e)) }
+            series[id] = done
+            // The person may have opened it meanwhile, and begun to choose.
+            changeGather {
+                if (from != id) this
+                else if (taken.size < 2 && others.isEmpty()) copy(parts = done.parts, searching = false, trouble = done.trouble)
+                else with(taken, others + done.parts.map { it.hit }).copy(searching = false)
             }
         }
     }
 
-    fun openGather(found: Gather) { gather = found }
-    fun closeGather() { gather = null }
+    /** Shows what goes with the video [book], and looks for it where nobody has yet. */
+    fun openParts(book: Book) {
+        val known = series[book.id]
+        if (known == null || known.trouble != null) { series.remove(book.id); findParts(book) }
+        gather = series[book.id]?.copy(book = book.id.takeIf { library.now.book(it) != null })
+    }
+
+    /** Opens the parts of a book in the library, to put them in order. */
+    fun arrange(book: Book) {
+        val hits = book.tracks.map { t -> Hit(if (t.page) idOf("yt", t.url.substringAfter("v=").substringBefore('&')) else t.url, t.title, book.author, null, t.seconds, book.origin, t.url) }
+        gather = Gather(book.title, book.author, hits.map { Part(it) }, book = book.id, videos = book.origin == Origin.YOUTUBE)
+    }
+
+    private var looking: Job? = null
+
+    /** Looks on YouTube for more videos that could be parts. */
+    fun findMore(words: String) {
+        if (words.isBlank()) return
+        looking?.cancel()
+        changeGather { copy(searching = true, trouble = null) }
+        looking = scope.launch {
+            try {
+                val new = app.youtube.lookFor(words.trim())
+                changeGather { with(taken, new + others).copy(searching = false, trouble = if (new.isEmpty()) "Nothing found. Try fewer words." else null) }
+            } catch (e: Exception) {
+                changeGather { copy(searching = false, trouble = trouble(e)) }
+            }
+        }
+    }
+
+    fun closeGather() { looking?.cancel(); gather = null }
     fun changeGather(change: Gather.() -> Gather) { gather = gather?.change() }
-    fun movePart(at: Int, step: Int) = changeGather { if (at + step !in parts.indices) this else copy(parts = parts.toMutableList().apply { add(at + step, removeAt(at)) }) }
+    fun takePart(hit: Hit) = changeGather { with(Parts.put(taken, hit)) }
+    fun dropPart(hit: Hit) = changeGather { with(taken - hit, listOf(hit) + others) }
 
     /** Makes one book of the parts that are taken, and gives its id. */
     fun finishGather(): String? {
         val g = gather ?: return null
-        val parts = g.parts.filter { it.on }.map { it.hit }.ifEmpty { return null }
-        val book = YouTube.bookOf(parts, g.title.trim().ifEmpty { titleOf(parts) }, g.author.trim())
-        add(book)
+        val parts = g.taken.ifEmpty { return null }
+        val made = YouTube.bookOf(parts, g.title.trim().ifEmpty { titleOf(parts) }, g.author.trim())
+        val old = library.now.book(g.book)
+        looking?.cancel()
         gather = null
         picked = null
+        if (old != null) { rearrange(old, made); return old.id }
+        val book = made
+        add(book)
         tell("Added ${book.title}")
         return book.id
+    }
+
+    /** Gives the book [old] the parts of [new], and keeps all else that is known about it. */
+    private fun rearrange(old: Book, new: Book) {
+        app.downloads.stop(old.id)
+        player.close(old.id)
+        val known = old.tracks.associateBy { it.url }
+        val tracks = new.tracks.map { known[it.url] ?: it }
+        val gone = old.tracks.filter { t -> tracks.none { it.url == t.url } }
+        library.dropCopies(old, gone)
+        val at = tracks.withIndex().associate { (i, t) -> t.url to i }
+        library.add(old.copy(title = new.title, author = new.author, tracks = tracks, marks = old.marks.mapNotNull { m -> old.tracks.getOrNull(m.track)?.let { at[it.url] }?.let { m.copy(track = it) } }))
+        series.remove(old.id)
+        tell("Saved ${new.title}")
     }
 
     // The library
@@ -294,6 +371,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val book = app.device.files(files)
         add(book)
         onAdded(book.id)
+    }
+
+    /** Where downloads go from now on; null is inside the app. */
+    fun downloadTo(tree: Uri?) {
+        if (tree != null && runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.isFailure) return tell("The app may not write to that folder. Choose another.")
+        prefs { copy(folder = tree?.toString().orEmpty()) }
+        tell(if (tree == null) "New downloads stay inside the app" else "New downloads go to ${PhoneFolder.nameOf(tree.toString())}")
     }
 
     fun addFolder(tree: Uri) = work("Looking through the folder") {

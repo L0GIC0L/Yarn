@@ -42,7 +42,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Origin
+import com.l0gic0l.materialaudiobook.data.Source
 import com.l0gic0l.materialaudiobook.source.Genre
 import com.l0gic0l.materialaudiobook.source.Hit
 import com.l0gic0l.materialaudiobook.source.Order
@@ -71,24 +75,28 @@ import com.l0gic0l.materialaudiobook.source.Tongue
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.components.Cover
 import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
+import com.l0gic0l.materialaudiobook.ui.components.PageTabs
 import com.l0gic0l.materialaudiobook.ui.expressive.Badge
 import com.l0gic0l.materialaudiobook.ui.expressive.ConnectedChoice
 import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
 import com.l0gic0l.materialaudiobook.ui.motion.pressScale
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.corner
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /** LibriVox, YouTube, Project Gutenberg and podcasts to search and browse, and the servers the person added. */
 @Composable
 fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String) -> Unit, onAdd: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
-    val finds = model.finds
-    val wish = finds.wish
+    val wish = model.finds.wish
+    val pager = rememberPagerState(model.place.ordinal) { Place.entries.size }
+    val scope = rememberCoroutineScope()
     var tongues by remember { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { if (model.finds.page == 0 && !model.finds.loading) model.search(model.finds.wish) }
-    LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 12 } }.collect { if (it && model.finds.trouble == null) model.searchOn() } }
+    LaunchedEffect(Unit) { model.turnTo(model.place) }
+    // A page searches once it has come to rest, and not while the finger passes over it.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { if (model.place.ordinal != it) model.turnTo(Place.entries[it]) } }
+    LaunchedEffect(model.place) { if (pager.settledPage != model.place.ordinal && !pager.isScrollInProgress) pager.scrollToPage(model.place.ordinal) }
     PageScaffold("Discover", null, actions = {
         if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) Box {
             IconButton({ tongues = true }) { Icon(Icons.Rounded.Language, "Language: ${wish.tongue.label}") }
@@ -97,67 +105,77 @@ fun DiscoverScreen(model: AppModel, onBook: (String) -> Unit, onSource: (String)
             }
         }
         IconButton(onAdd) { Icon(Icons.Rounded.Add, "Add a book") }
-    }) { inside ->
+    }, tabs = { PageTabs(Place.entries.map { it.label }, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } } }) { inside ->
         Box(inside.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (model.picked != null) 110.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item("place", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Place.entries.map { it.label }, wish.place.ordinal) { model.search(wish.copy(place = Place.entries[it])) } }
-            item("search", span = { GridItemSpan(maxLineSpan) }) {
-                TextField(
-                    wish.words, { model.search(wish.copy(words = it), typing = true) }, Modifier.fillMaxWidth(), singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (wish.words.isEmpty()) null else ({ IconButton({ model.search(wish.copy(words = "")) }) { Icon(Icons.Rounded.Close, "Clear") } }),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { keyboard?.hide() },
-                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                )
-            }
-            if (shelf.sources.isNotEmpty()) item("sources", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(shelf.sources, key = { it.id }) { s ->
-                        Surface({ onSource(s.id) }, shape = corner(24.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-                            Row(Modifier.padding(start = 10.dp, end = 20.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ShapeBadge(Icons.Rounded.Dns, Badge.GEM, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary, size = 40.dp)
-                                Column(Modifier.padding(start = 10.dp)) {
-                                    Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    Text(s.kind.label, style = MaterialTheme.typography.labelMedium)
-                                }
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { Place.entries[it] }) { i -> PlacePage(model, Place.entries[i], shelf.sources, onBook, onSource) }
+            model.picked?.let { PickBar(it.size, model::stopPicking, model::gatherPicked, Modifier.align(Alignment.BottomCenter)) }
+        }
+    }
+}
+
+/** What one place has: a search, ways to narrow it, and the books. */
+@Composable
+private fun PlacePage(model: AppModel, place: Place, sources: List<Source>, onBook: (String) -> Unit, onSource: (String) -> Unit) {
+    val finds = model.findsOf(place)
+    val wish = finds.wish
+    val grid = rememberLazyGridState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 12 } }.collect { if (it && model.findsOf(place).trouble == null) model.searchOn(place) } }
+    LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (model.picked != null) 110.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item("search", span = { GridItemSpan(maxLineSpan) }) {
+            TextField(
+                wish.words, { model.search(wish.copy(words = it), typing = true) }, Modifier.fillMaxWidth(), singleLine = true, shape = corner(28.dp), placeholder = { Text("Title, author or subject") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = if (wish.words.isEmpty()) null else ({ IconButton({ model.search(wish.copy(words = "")) }) { Icon(Icons.Rounded.Close, "Clear") } }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { keyboard?.hide() },
+                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+        }
+        if (sources.isNotEmpty()) item("sources", span = { GridItemSpan(maxLineSpan) }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(sources, key = { it.id }) { s ->
+                    Surface({ onSource(s.id) }, shape = corner(24.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+                        Row(Modifier.padding(start = 10.dp, end = 20.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ShapeBadge(Icons.Rounded.Dns, Badge.GEM, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary, size = 40.dp)
+                            Column(Modifier.padding(start = 10.dp)) {
+                                Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(s.kind.label, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
             }
-            if (wish.place != Place.GUTENBERG) item("genres", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
-                }
-            }
-            if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(wish.free, { model.search(wish.copy(free = !wish.free)) }, { Text("Creative Commons only") }, leadingIcon = if (wish.free) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
-                    FilterChip(model.picked != null, { if (model.picked == null) model.startPicking() else model.stopPicking() }, { Text("Choose parts") }, leadingIcon = if (model.picked != null) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
-                    }
-                    if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
-                }
-            }
-            if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
-            if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
-            if (wish.place == Place.LIBRIVOX || wish.place == Place.GUTENBERG) item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
-            items(finds.hits, key = { it.id }) { h -> 
-                val picked = model.picked
-                HitTile(h, Modifier.animateItem(), number = picked?.let { it.indexOf(h) + 1 }, onHold = if (h.origin == Origin.YOUTUBE) ({ model.pick(h) }) else null) { if (picked != null && h.origin == Origin.YOUTUBE) model.pick(h) else onBook(model.look(h)) }
-            }
-            item("end", span = { GridItemSpan(maxLineSpan) }) {
-                when {
-                    finds.trouble != null -> Trouble(finds.trouble) { if (finds.page == 0) model.search(wish) else model.searchOn() }
-                    finds.loading -> Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        LoadingIndicator(Modifier.size(64.dp))
-                        if (wish.place == Place.YOUTUBE && finds.page == 0) Text("Asking YouTube. The first time takes a little longer.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
-                    }
-                    finds.hits.isEmpty() -> Text(if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) "Nothing found. Try fewer words or another language." else "Nothing found. Try fewer words.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
-                }
+        }
+        if (wish.place != Place.GUTENBERG) item("genres", span = { GridItemSpan(maxLineSpan) }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(Genre.entries) { g -> val on = g == wish.genre; FilterChip(on, { model.search(wish.copy(genre = if (on) null else g)) }, { Text(g.label) }, leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = if (on) corner(20.dp) else corner(10.dp)) }
             }
         }
-        model.picked?.let { PickBar(it.size, model::stopPicking, model::gatherPicked, Modifier.align(Alignment.BottomCenter)) }
+        if (wish.place == Place.YOUTUBE) item("free", span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(wish.free, { model.search(wish.copy(free = !wish.free)) }, { Text("Creative Commons only") }, leadingIcon = if (wish.free) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
+                FilterChip(model.picked != null, { if (model.picked == null) model.startPicking() else model.stopPicking() }, { Text("Choose parts") }, leadingIcon = if (model.picked != null) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = corner(16.dp))
+                }
+                if (wish.words.isBlank()) Text("LibriVox readings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
+            }
+        }
+        if (wish.place == Place.GUTENBERG) item("spoken", span = { GridItemSpan(maxLineSpan) }) { About("Books of Project Gutenberg, read by a computer voice. For human readers, see LibriVox.") }
+        if (wish.place == Place.PODCASTS) item("serial", span = { GridItemSpan(maxLineSpan) }) { About("Books in parts and audio dramas, found through Apple Podcasts.") }
+        if (wish.place == Place.LIBRIVOX || wish.place == Place.GUTENBERG) item("order", span = { GridItemSpan(maxLineSpan) }) { ConnectedChoice(Order.entries.map { it.label }, wish.order.ordinal) { model.search(wish.copy(order = Order.entries[it])) } }
+        items(finds.hits, key = { it.id }) { h -> 
+            val picked = model.picked
+            HitTile(h, Modifier.animateItem(), number = picked?.let { it.indexOf(h) + 1 }, onHold = if (h.origin == Origin.YOUTUBE) ({ model.pick(h) }) else null) { if (picked != null && h.origin == Origin.YOUTUBE) model.pick(h) else onBook(model.look(h)) }
+        }
+        item("end", span = { GridItemSpan(maxLineSpan) }) {
+            when {
+                finds.trouble != null -> Trouble(finds.trouble) { if (finds.page == 0) model.search(wish) else model.searchOn(place) }
+                finds.loading -> Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LoadingIndicator(Modifier.size(64.dp))
+                    if (wish.place == Place.YOUTUBE && finds.page == 0) Text("Asking YouTube. The first time takes a little longer.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+                }
+                finds.hits.isEmpty() -> Text(if (wish.place == Place.LIBRIVOX || wish.place == Place.YOUTUBE) "Nothing found. Try fewer words or another language." else "Nothing found. Try fewer words.", Modifier.fillMaxWidth().padding(28.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                finds.end -> Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.outline) }
+            }
         }
     }
 }

@@ -11,7 +11,10 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -76,25 +79,41 @@ class YouTube(private val context: Context) {
 
     /**
      * The other parts of the book that [seed] is a part of: from a playlist of its channel that has the video in it and
-     * fits by name, or else from the videos of the channel whose titles differ in their number only.
+     * fits by name, or else from the videos of the channel whose titles differ in their number only. Videos of any
+     * channel that might belong to it follow, not taken.
      */
     suspend fun parts(seed: Hit): List<Part> {
         prepare()
-        if (channels[seed.link] == null) note(answer(flat(seed.link).addOption("--ignore-no-formats-error")))
-        val channel = channels[seed.link] ?: return emptyList()
+        // Without its channel there is still the search.
+        if (channels[seed.link] == null) runCatching { note(answer(flat(seed.link).addOption("--ignore-no-formats-error"))) }.onFailure { if (it is CancellationException) throw it }
+        val channel = channels[seed.link] ?: return Parts.of(seed, lookFor(Parts.nameOf(seed.title)))
         val name = Parts.nameOf(seed.title)
-        val found = answer(flat("https://www.youtube.com/channel/$channel/search".toHttpUrl().newBuilder().addQueryParameter("query", name).build().toString()).addOption("--playlist-items", "1-60"))
+        val (found, others) = coroutineScope {
+            val wide = async { runCatching { lookFor(name) }.getOrElse { if (it is CancellationException) throw it else emptyList() } }
+            answer(flat("https://www.youtube.com/channel/$channel/search".toHttpUrl().newBuilder().addQueryParameter("query", name).build().toString()).addOption("--playlist-items", "1-60")) to wide.await()
+        }
         note(found)
+        val near = hitsOf(found) + others
         val lists = found.arr("entries").mapNotNull { it as? JsonObject }.filter { "list=" in it.words("url").orEmpty() && Parts.fits(it.words("title").orEmpty(), seed.title) }
         for (l in lists.take(2)) {
             val videos = hitsOf(answer(flat(l.words("url")!!)))
             if (videos.size > 1 && videos.any { it.id == seed.id }) {
+                // A playlist may hold a whole series; the other books of it are not parts of this one.
+                val own = Parts.of(seed, videos).filter { it.on }
+                if (own.size > 1) return own + Parts.maybe(seed, (videos + near).distinctBy { it.id }.filter { h -> own.none { it.hit.id == h.id } })
                 // The channel knows its order, but some add the newest on top.
                 val numbered = videos.map { Parts.numbers(it.title) }
-                return (if (numbered.all { it.isNotEmpty() } && numbered.distinct().size == videos.size) Parts.sorted(videos) else videos).map { Part(it) }
+                return (if (numbered.all { it.isNotEmpty() } && numbered.distinct().size == videos.size) Parts.sorted(videos) else videos).map { Part(it) } + Parts.maybe(seed, near.filter { h -> videos.none { it.id == h.id } }.distinctBy { it.id })
             }
         }
-        return Parts.of(seed, hitsOf(found))
+        return Parts.of(seed, near)
+    }
+
+    /** Videos of any length and channel that fit [words]. */
+    suspend fun lookFor(words: String): List<Hit> {
+        prepare()
+        val url = "https://www.youtube.com/results".toHttpUrl().newBuilder().addQueryParameter("search_query", if ("audio" in words.lowercase()) words else "$words audiobook").addQueryParameter("sp", "EgIQAQ==").build()
+        return hitsOf(answer(flat(url.toString()).addOption("--playlist-items", "1-40")).also(::note))
     }
 
     private fun flat(url: String) = ask(url).addOption("-J").addOption("--flat-playlist")
@@ -149,7 +168,7 @@ class YouTube(private val context: Context) {
     private suspend fun run(request: YoutubeDLRequest, id: String, onPart: (Float) -> Unit): String = try {
         runInterruptible(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, id) { part, _, _ -> onPart(part) }.out }
     } catch (e: Exception) {
-        if (e is kotlinx.coroutines.CancellationException) { YoutubeDL.getInstance().destroyProcessById(id); throw e }
+        if (e is CancellationException) { YoutubeDL.getInstance().destroyProcessById(id); throw e }
         throw Trouble(reason(e.message.orEmpty()), e)
     }
 

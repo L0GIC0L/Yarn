@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Image
@@ -56,6 +58,7 @@ import com.l0gic0l.materialaudiobook.data.IconShape
 import com.l0gic0l.materialaudiobook.data.MotionSpeed
 import com.l0gic0l.materialaudiobook.data.MotionStyle
 import com.l0gic0l.materialaudiobook.data.PaletteStyle
+import com.l0gic0l.materialaudiobook.data.PhoneFolder
 import com.l0gic0l.materialaudiobook.data.ScreenTransition
 import com.l0gic0l.materialaudiobook.data.SkipKind
 import com.l0gic0l.materialaudiobook.data.ThemeMode
@@ -73,6 +76,8 @@ fun SettingsScreen(model: AppModel) {
     val context = LocalContext.current
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { if (it != null) model.export(it) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.import(it) }
+
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) model.downloadTo(it) }
 
     PageScaffold("Settings", null) { inside ->
         PageColumn(inside) {
@@ -92,6 +97,8 @@ fun SettingsScreen(model: AppModel) {
             )
             Section(
                 "Downloads",
+                { ActionRow(if (p.folder.isEmpty()) "Choose a folder" else PhoneFolder.nameOf(p.folder), if (p.folder.isEmpty()) "New downloads are inside the app now, and go when it is removed" else "New downloads go here. Touch to choose another folder.", Icons.Rounded.Folder) { folder.launch(null) } },
+                *(if (p.folder.isEmpty()) emptyArray() else arrayOf<@Composable () -> Unit>({ ActionRow("Keep downloads inside the app", "What is in the folder stays there", Icons.Rounded.FolderOff) { model.downloadTo(null) } })),
                 { SwitchRow("On Wi-Fi only", null, Icons.Rounded.Wifi, p.wifiOnly) { v -> change { copy(wifiOnly = v) } } },
                 { SwitchRow("Download what I add", null, Icons.Rounded.DownloadForOffline, p.downloadOnAdd) { v -> change { copy(downloadOnAdd = v) } } },
                 { SwitchRow("Delete finished books", "The download only. The book stays in the library.", Icons.Rounded.AutoDelete, p.deleteFinished) { v -> change { copy(deleteFinished = v) } } },

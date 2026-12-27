@@ -15,7 +15,7 @@ data class Track(
     val url: String,
     /** 0 while nobody has said how long it is. */
     val seconds: Double = 0.0,
-    /** The name of the downloaded copy in the folder of the book. */
+    /** The name of the downloaded copy in the folder of the book, or its content:// address when that folder is outside the app. */
     val file: String? = null,
     val bytes: Long = 0,
     /** [url] is a web page that yt-dlp has to fetch the audio from, so it only plays once downloaded. */
@@ -47,6 +47,8 @@ data class Book(
     val added: Long = 0,
     /** The address of its .torrent file, for items of the Internet Archive; see Torrents. */
     val torrent: String? = null,
+    /** The content:// address of its folder in the one the person chose for downloads. */
+    val folder: String? = null,
 ) {
     val chapters: List<Chapter> by lazy {
         val inside = marks.groupBy { it.track }

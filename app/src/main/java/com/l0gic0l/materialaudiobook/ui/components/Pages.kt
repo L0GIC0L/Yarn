@@ -1,6 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui.components
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -34,6 +35,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -48,7 +51,7 @@ internal fun roomForLargeTitle(): Boolean = with(LocalDensity.current) { LocalWi
 
 /**
  * A screen with a back arrow, unless [onBack] is null, and a large title that shrinks into the bar as the page
- * scrolls, or while [typing] needs the room; [actions] sit at the end of the bar. A [bottomBar] and a [floating] button
+ * scrolls, or while [typing] needs the room; [actions] sit at the end of the bar and [tabs] below it. A [bottomBar] and a [floating] button
  * stay where they are while the page scrolls.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,6 +61,7 @@ internal fun PageScaffold(
     onBack: (() -> Unit)?,
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    tabs: (@Composable () -> Unit)? = null,
     messages: SnackbarHostState? = null,
     typing: Boolean = false,
     bottomBar: (@Composable () -> Unit)? = null,
@@ -82,6 +86,10 @@ internal fun PageScaffold(
         bottomBar = { bottomBar?.invoke() },
         floatingActionButton = floating,
         topBar = {
+            // One color behind the title and the tabs, which grows stronger as the page slides under them.
+            val color = lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainer, if (large) behaviour.state.collapsedFraction else if (behaviour.state.overlappedFraction > 0.01f) 1f else 0f)
+            val clear = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+            Column(Modifier.background(color)) {
             if (large) {
                 MediumFlexibleTopAppBar(
                     title = { Text(title, fontWeight = FontWeight.Bold) },
@@ -89,10 +97,13 @@ internal fun PageScaffold(
                     navigationIcon = back,
                     actions = actions,
                     windowInsets = appBarInsets,
+                    colors = clear,
                     scrollBehavior = behaviour,
                 )
             } else {
-                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, scrollBehavior = behaviour)
+                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, colors = clear, scrollBehavior = behaviour)
+            }
+            tabs?.invoke()
             }
         },
     ) { padding -> content(if (bottomBar == null) Modifier.pagePadding(padding) else Modifier.padding(padding).consumeWindowInsets(padding)) }
@@ -114,7 +125,7 @@ internal fun PageTabs(names: List<String>, selected: Int, icons: List<ImageVecto
             )
         }
     }
-    if (many) PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 8.dp, tabs = tabs) else PrimaryTabRow(selectedTabIndex = selected, tabs = tabs)
+    if (many) PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 8.dp, containerColor = Color.Transparent, divider = {}, tabs = tabs) else PrimaryTabRow(selectedTabIndex = selected, containerColor = Color.Transparent, divider = {}, tabs = tabs)
 }
 
 /** The scrolling column a tool's cards sit in; centred and width-limited on big screens. */

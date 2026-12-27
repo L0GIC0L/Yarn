@@ -16,6 +16,9 @@ CODE=com.l0gic0l.materialaudiobook
 type_in() { tap "$1" --contains && adb shell input text "${2// /%s}" && sleep 1; }
 # Shares an address with the app, as a browser does.
 share() { adb shell am start -a android.intent.action.SEND -t text/plain -n "$PKG/$CODE.MainActivity" --es android.intent.extra.TEXT "$1" >/dev/null; sleep 2; }
+scroll_up() { for _ in 1 2 3; do adb shell input swipe $((W / 2)) $((H * 4 / 10)) $((W / 2)) $((H * 8 / 10)) 300; done; sleep 1.5; }
+# For what a small screen shows only further down; the page is at its top again afterwards.
+below() { scroll_to "$@"; expect "$@"; scroll_up; }
 pause() { adb shell input keyevent 127; sleep 3; }
 # Whether there is sound, by what the app tells Android.
 plays() {
@@ -49,7 +52,7 @@ server() {
   shot "$name-books"
   tap "Emma" --contains
   # The page of the book is there before what is in it. "Listen" is a tab as well.
-  expect "Download"
+  below "Download"
   tap "Listen" --top
   plays "Emma from $kind"
   sleep 20
@@ -77,7 +80,7 @@ video() {
   tap "Listen" --top
   for _ in $(seq 1 90); do
     dump
-    if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; return 1; fi
+    if find_node "wants proof" --contains >/dev/null || find_node "refuses the sound" --contains >/dev/null; then log "BLOCKED: YouTube refuses the sound ($1)"; youtube_log; shot "youtube-refused"; tap "Close the player"; return 1; fi
     adb shell dumpsys media_session | tr -d '\r' | grep -A 40 "$PKG" | grep -qE "state=PLAYING|state=3," && break
     sleep 1
   done
@@ -145,7 +148,7 @@ back
 expect "G. Wells" --contains
 shot search
 tap "The Time Machine" --contains
-expect "Copy torrent link"
+below "Copy torrent link"
 shot book
 tap "Listen" --top
 plays "a book of LibriVox"
@@ -159,7 +162,7 @@ back
 share "https://archive.org/details/pride_and_prejudice_librivox"
 expect "Add this address"
 tap "Add this address"
-expect "Copy torrent link"
+below "Copy torrent link"
 shot pasted
 back
 
@@ -168,13 +171,16 @@ found() {
   tap "Discover"
   tap "$1"
   sleep 2
+  scroll_up
   tap "Clear"
   type_in "Title, author or subject" "$2"
   back
+  sleep 5
+  scroll_to "$3" --contains
   expect "$3" --contains
   shot "$4"
   tap "$3" --contains
-  expect "Download"
+  below "Download"
   shot "$4-book"
   tap "Listen" --top
   plays "a book of $1"
@@ -188,6 +194,40 @@ found "Podcasts" "magnus archives" "Rusty Quill" podcasts
 
 server "Audiobookshelf" 13378 audiobookshelf
 server "Jellyfin" 8096 jellyfin
+
+# A folder of the person's own for downloads. The files app of the phone asks for it, and looks different on every one.
+folder() {
+  adb shell mkdir -p /sdcard/Audiobooks
+  tap "Settings"
+  scroll_to "Choose a folder"
+  tap "Choose a folder"
+  sleep 3
+  shot folder-picker
+  scroll_to "Audiobooks"
+  tap "Audiobooks"
+  dump
+  if find_node "Use this folder" --contains >/dev/null; then tap "Use this folder" --contains; tap "Allow" --contains; else tap "Select" --contains; fi
+  expect "Audiobooks"
+  scroll_to "On Wi-Fi only"
+  tap "On Wi-Fi only"
+  shot folder-set
+  tap "Library" --contains
+  tap "Emma" --contains
+  scroll_to "Download"
+  tap "Download"
+  for _ in $(seq 1 40); do adb shell find /sdcard/Audiobooks -type f | grep -q . && break; sleep 2; done
+  sleep 5
+  if adb shell find /sdcard/Audiobooks -type f -size +10k | grep -q "Emma"; then log "ok: the download is in the chosen folder"; else fail "nothing is in the chosen folder"; fi
+  adb shell find /sdcard/Audiobooks -type f | sed 's/^/     /'
+  scroll_up
+  tap "Listen" --top
+  plays "the copy in the folder"
+  sleep 3
+  pause
+  tap "Close the player"
+  back
+}
+folder
 
 [ "$PART" = all ] && youtube
 

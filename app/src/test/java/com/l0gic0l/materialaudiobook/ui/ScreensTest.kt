@@ -13,7 +13,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.l0gic0l.materialaudiobook.data.Book
@@ -69,7 +72,12 @@ class ScreensTest {
         listOf(1500L, 2400, 900, 0, 1800, 2100, 1260).forEachIndexed { i, s -> if (now.secondsOn(LocalDate.now().minusDays(6L - i)) == 0L) listened(s, LocalDate.now().minusDays(6L - i)) }
     }
 
-    @Before fun clear() { model.library.now.books.forEach { model.library.remove(it.id) } }
+    @Before fun clear() {
+        // Robolectric leaves out what starts it in the app.
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        if (!WorkManager.isInitialized()) WorkManager.initialize(context, Configuration.Builder().build())
+        model.library.now.books.forEach { model.library.remove(it.id) }
+    }
 
     private fun show(fold: Fold = Fold()) = mutableStateOf<Opening?>(null).let { none -> rule.setContent { Shell(model, none, fold) } }
     private fun shot(name: String) { rule.waitForIdle(); captureScreenRoboImage("src/test/screenshots/$name.png") }
@@ -134,11 +142,19 @@ class ScreensTest {
         rule.onNodeWithText("One book").performClick()
         rule.waitForIdle()
         assertEquals(listOf("v1", "v2", "v4"), model.gather!!.parts.map { it.hit.id })
-        model.movePart(0, 1)
+        val lower = rule.onNodeWithContentDescription("Move The Great Gatsby Chapter 1 | Audiobook")
+        lower.performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, height / 5f)) }; up() }
+        rule.waitForIdle()
+        assertEquals(listOf("v2", "v1", "v4"), model.gather!!.taken.map { it.id })
         val id = model.finishGather()!!
         val b = model.library.now.book(id)!!
         assertEquals("The Great Gatsby", b.title)
         assertEquals(listOf("v2", "v1", "v4"), b.tracks.map { it.url.substringAfter("v=") })
+        // Later on, too; the place in the book goes along.
+        model.library.progress(id) { copy(spot = Spot(0, 42)) }
+        rule.runOnUiThread { model.arrange(b); model.changeGather { with(listOf(taken[2], taken[0])) }; model.takePart(hit(3)); assertEquals(id, model.finishGather()) }
+        assertEquals(listOf("v4", "v2", "v3"), model.library.now.book(id)!!.tracks.map { it.url.substringAfter("v=") })
+        assertEquals(Spot(1, 42), model.library.now.progress[id]!!.spot)
     }
 
     @Test fun `parts are checked before they are one book`() {

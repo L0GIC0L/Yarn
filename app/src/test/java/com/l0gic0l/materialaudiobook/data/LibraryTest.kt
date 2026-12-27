@@ -66,6 +66,26 @@ class LibraryTest {
         assertEquals("0002.mp3", l.now.books[0].tracks[2].file)
     }
 
+    @Test fun `downloads in a folder of the person`() = runTest {
+        val there = hashSetOf("content://x/1", "content://x/other")
+        val l = Library(Store(dir.root), File(dir.root, "books"), backgroundScope, StandardTestDispatcher(testScheduler), Backwards, object : Outside {
+            override fun inside(folder: String) = there.toSet()
+            override fun delete(folder: String, files: List<String>) { there.removeAll(files.toSet()) }
+        })
+        l.prefs { copy(folder = "content://x") }
+        l.add(book("1", "2"))
+        l.change("b") { copy(folder = "content://x/b", tracks = listOf(tracks[0].copy(file = "content://x/1"), tracks[1].copy(file = "content://x/gone"))) }
+        // What the person deleted with another app is played from the web again.
+        assertEquals(listOf("content://x/1", null), l.copiesOf(l.now.books[0]))
+        assertFalse("content://" in l.backup())
+        l.restore(l.backup())
+        assertEquals("content://x", l.now.prefs.folder)
+        l.deleteDownloads("b")
+        advanceTimeBy(1)
+        assertEquals(setOf("content://x/other"), there)
+        assertNull(l.now.books[0].folder)
+    }
+
     @Test fun `a removed book can come back`() = runTest {
         val l = library()
         l.add(book("1"))

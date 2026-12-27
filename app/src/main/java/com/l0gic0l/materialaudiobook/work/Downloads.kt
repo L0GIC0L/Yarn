@@ -75,21 +75,28 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         runCatching { setForeground(getForegroundInfo()) }
         return try {
             val folder = app.library.folderOf(id).apply { mkdirs() }
+            // Asked before the first file comes, and not after an hour.
+            val tree = app.library.now.prefs.folder
+            if (tree.isNotEmpty() && !withContext(Dispatchers.IO) { app.outside.open(tree) }) throw Trouble(LOST)
+            val copies = withContext(Dispatchers.IO) { app.library.copiesOf(book) }
             for ((i, track) in book.tracks.withIndex()) {
-                if (track.onDevice && (track.file == null || File(folder, track.file).exists())) continue
+                if (track.onDevice && (track.file == null || copies[i] != null)) continue
                 fun part(p: Float) {
                     tell(Fetching((i + p) / book.tracks.size, waiting = false))
                 }
                 part(0f)
-                val name = "%04d".format(i + 1)
+                // Named by its address too, as parts can be put in another order later.
+                val name = "%04d-%s".format(i + 1, track.url.hashCode().toUInt().toString(16))
                 val file = if (track.page) app.youtube.download(track.url, folder, name, ::part) else fetch(app.http.client, track, folder, name, ::part)
                 val tags = withContext(Dispatchers.IO) { app.device.tagsOf(Uri.fromFile(file)) }
+                val bytes = file.length()
+                val kept = if (tree.isEmpty()) file.name else withContext(Dispatchers.IO) { moveOut(file, tree, "%02d %s".format(i + 1, track.title)) }
                 app.library.change(id) {
                     // The feed may have changed meanwhile, so the track is found by its address.
                     val at = tracks.indexOfFirst { it.url == track.url }
                     val inside = tags?.marks.orEmpty().takeIf { it.size > 1 && marks.none { m -> m.track == at } }.orEmpty()
                     if (at < 0) this else copy(
-                        tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = file.name, bytes = file.length(), seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },
+                        tracks = tracks.mapIndexed { n, t -> if (n == at) t.copy(file = kept, bytes = bytes, seconds = tags?.seconds?.takeIf { it > 0 } ?: t.seconds) else t },
                         marks = (marks + inside.map { Chapter(it.first, at, it.second) }).sortedWith(compareBy({ it.track }, { it.at })),
                     )
                 }
@@ -106,6 +113,16 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
+    /** Moves [file] into the folder this book has already, or else into a new one in [tree]. */
+    private fun moveOut(file: File, tree: String, name: String): String = try {
+        val book = app.library.now.book(id)
+        val old = book?.folder?.takeIf { app.outside.inside(it).isNotEmpty() }
+        val dir = old ?: app.outside.make(tree, listOfNotNull(book?.author?.ifEmpty { null }, book?.title ?: "Audiobook").joinToString(" - ")).also { d -> app.library.change(id) { copy(folder = d) } }
+        app.outside.put(file, dir, name).also { file.delete() }
+    } catch (e: Exception) {
+        throw Trouble(if (app.outside.open(tree)) "The download can't be written to the folder. Is there room?" else LOST, e)
+    }
+
     private fun getSystem() = applicationContext.getSystemService(NotificationManager::class.java).apply {
         createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
     }
@@ -120,6 +137,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         private const val CHANNEL = "downloads"
         private const val NOTE = 41
+        private const val LOST = "The folder for downloads is out of reach. Choose it again in Settings."
 
         /** Fetches one file into [folder], going on where an earlier try broke off. */
         internal suspend fun fetch(client: OkHttpClient, track: Track, folder: File, name: String, onPart: (Float) -> Unit): File = withContext(Dispatchers.IO) {

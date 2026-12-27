@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -63,7 +64,7 @@ data class Backup(val books: List<Book>, val progress: Map<String, Progress>, va
 
 /** Keeps the [Shelf] and writes down what changes. */
 @OptIn(FlowPreview::class)
-class Library(private val store: Store, val folder: File, scope: CoroutineScope, io: CoroutineDispatcher, private val vault: Vault) {
+class Library(private val store: Store, val folder: File, private val scope: CoroutineScope, private val io: CoroutineDispatcher, private val vault: Vault, private val outside: Outside = Outside.None) {
     private val shelf = MutableStateFlow(
         Shelf(
             store.read(BOOKS, books).orEmpty(), store.read(PROGRESS, progress).orEmpty(), store.read(DAYS, days).orEmpty(),
@@ -96,18 +97,33 @@ class Library(private val store: Store, val folder: File, scope: CoroutineScope,
     fun progress(id: String, change: Progress.() -> Progress) = shelf.update { s -> s.copy(progress = s.progress + (id to (s.progress[id] ?: Progress()).change())) }
 
     fun remove(id: String) {
+        clearOutside(now.book(id))
         shelf.update { s -> s.copy(books = s.books.filter { it.id != id }, progress = s.progress - id) }
         folderOf(id).deleteRecursively()
     }
 
     /** Puts back what [remove] took, except for its downloads. */
     fun restore(book: Book, progress: Progress) = shelf.update { s ->
-        s.copy(books = s.books + book.copy(tracks = book.tracks.map { it.copy(file = null, bytes = 0) }), progress = s.progress + (book.id to progress))
+        s.copy(books = s.books + book.bare(), progress = s.progress + (book.id to progress))
     }
 
     fun deleteDownloads(id: String) {
-        change(id) { copy(tracks = tracks.map { it.copy(file = null, bytes = 0) }) }
+        clearOutside(now.book(id))
+        change(id) { bare() }
         folderOf(id).listFiles()?.filter { !it.name.startsWith("cover") }?.forEach { it.delete() }
+    }
+
+    /** Deletes the downloaded copies of [tracks] of [book]. */
+    fun dropCopies(book: Book, tracks: List<Track>) {
+        val (out, own) = tracks.mapNotNull { it.file }.partition { it.isOutside }
+        own.forEach { File(folderOf(book.id), it).delete() }
+        if (book.folder != null && out.isNotEmpty()) scope.launch(io) { outside.delete(book.folder, out) }
+    }
+
+    private fun clearOutside(book: Book?) {
+        val folder = book?.folder ?: return
+        val files = book.tracks.mapNotNull { it.file }.filter { it.isOutside }
+        scope.launch(io) { outside.delete(folder, files) }
     }
 
     fun listened(seconds: Long, day: LocalDate = LocalDate.now()) = shelf.update { s -> s.copy(days = s.days + (day.toString() to s.secondsOn(day) + seconds)) }
@@ -120,8 +136,12 @@ class Library(private val store: Store, val folder: File, scope: CoroutineScope,
 
     fun folderOf(id: String) = File(folder, id.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString(""))
 
-    /** The downloaded copy of a track, if it is still there. */
-    fun fileOf(book: Book, track: Track): File? = track.file?.let { File(folderOf(book.id), it) }?.takeIf { it.exists() }
+    /** The address of the downloaded copy of each track, or null where there is none any more. */
+    fun copiesOf(book: Book): List<String?> {
+        val there = if (book.folder != null && book.tracks.any { it.file?.isOutside == true }) outside.inside(book.folder) else emptySet()
+        val folder = folderOf(book.id)
+        return book.tracks.map { t -> t.file?.let { f -> if (f.isOutside) f.takeIf { it in there } else File(folder, f).takeIf { it.exists() }?.toURI()?.toString() } }
+    }
 
     /** Writes at once what otherwise waits a moment. */
     fun flush() {
@@ -129,7 +149,7 @@ class Library(private val store: Store, val folder: File, scope: CoroutineScope,
         runCatching { store.write(PROGRESS, progress, s.progress); store.write(DAYS, days, s.days) }
     }
 
-    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { b -> b.copy(tracks = b.tracks.map { it.copy(file = null, bytes = 0) }) }, progress, days, prefs, sources.map { it.copy(token = "", user = "", renew = "", device = "") })) }
+    fun backup(): String = now.run { AppJson.encodeToString(Backup.serializer(), Backup(books.map { it.bare() }, progress, days, prefs.copy(folder = ""), sources.map { it.copy(token = "", user = "", renew = "", device = "") })) }
 
     /** Adds what is in a backup. Where both know a book, the one heard last wins. */
     fun restore(text: String): Int {
@@ -140,7 +160,8 @@ class Library(private val store: Store, val folder: File, scope: CoroutineScope,
                 books = s.books + b.books.filter { it.id !in known },
                 progress = (s.progress.keys + b.progress.keys).associateWith { id -> listOfNotNull(s.progress[id], b.progress[id]).maxBy { it.heard } },
                 days = (s.days.keys + b.days.keys).associateWith { maxOf(s.days[it] ?: 0, b.days[it] ?: 0) },
-                prefs = b.prefs,
+                // The folder of another phone means nothing here.
+                prefs = b.prefs.copy(folder = s.prefs.folder),
                 sources = s.sources + b.sources.filter { n -> s.sources.none { it.id == n.id } },
             )
         }
@@ -160,10 +181,15 @@ class Library(private val store: Store, val folder: File, scope: CoroutineScope,
     }
 }
 
+private val String.isOutside get() = startsWith("content:")
+
+/** This book without its downloads. */
+private fun Book.bare() = copy(folder = null, tracks = tracks.map { it.copy(file = null, bytes = 0) })
+
 /** This book with the tracks of [new], which may have more of them. What is known about a track that stays is kept. */
 private fun Book.renewed(new: Book): Book {
     val old = tracks.associateBy { it.url }
-    return new.copy(added = added, marks = new.marks.ifEmpty { if (tracks.map { it.url } == new.tracks.map { it.url }) marks else emptyList() }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
+    return new.copy(added = added, folder = folder, marks = new.marks.ifEmpty { if (tracks.map { it.url } == new.tracks.map { it.url }) marks else emptyList() }, tracks = new.tracks.map { t -> old[t.url]?.let { o -> t.copy(file = o.file, bytes = o.bytes, seconds = if (t.seconds > 0) t.seconds else o.seconds) } ?: t })
 }
 
 /** Where tracks moved, because a feed put new ones in front, places in the book move with them. */

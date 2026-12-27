@@ -260,11 +260,23 @@ class SourcesTest {
         // As the search in a channel gives them.
         val found = listOf("The Great Gatsby Chapter 1 | Audiobook", "The Great Gatsby Chapter 2 | Audiobook", "The Great Gatsby Chapter 5 | Audiobook", "The Great Gatsby Chapter 4 | Audiobook", "The Great Gatsby by F. Scott Fitzgerald chapter 9 | Audiobook", "The Great Gatsby Chapter 2 | Again", "Lord of the Flies, chapter 6", "The Great Gatsby, all of it").map { hit(it) } + hit("The Great Gatsby Chapter 10. Out now", 30.0)
         val parts = Parts.of(hit("The Great Gatsby Chapter 3 | Audiobook"), found)
-        assertEquals(listOf(listOf(1), listOf(2), listOf(2), listOf(3), listOf(4), listOf(5), listOf(9)), parts.map { Parts.numbers(it.hit.title) })
-        assertEquals(1, parts.count { !it.on })
+        assertEquals(listOf(1, 2, 3, 4, 5, 9), parts.filter { it.on }.map { Parts.numbers(it.hit.title).single() })
+        // The double and the whole book may belong to it, and another book does not.
+        assertEquals(setOf("The Great Gatsby Chapter 2 | Again", "The Great Gatsby, all of it"), parts.filter { !it.on }.map { it.hit.title }.toSet())
         assertEquals(listOf(6, 7, 8), Parts.missing(parts))
-        assertTrue(Parts.of(hit("The Great Gatsby, all of it"), found).isEmpty())
-        for ((title, numbers) in listOf("Magician - Full Audiobook (2 of 3)" to listOf(2), "Emma (Volume 3) by Jane Austen Vol. 3 of 3" to listOf(3, 3), "Dune Book II, Chapters 4-6" to listOf(2, 4), "Dracula Part Three" to listOf(3), "Dracula 3/12" to listOf(3), "Magic Tree House #3" to listOf(3), "I read 1984" to emptyList(), "Mix of partial parts" to emptyList(), "The Chapter in Civil War" to emptyList()))
+        // A title without a number takes nothing by itself, and still offers what there is.
+        Parts.of(hit("The Great Gatsby, all of it"), found).let { p -> assertEquals(1, p.count { it.on }); assertTrue(p.count { !it.on } >= 6) }
+        // Titles as they are on YouTube.
+        for ((a, b) in listOf(
+            "01-Dragonsteel Prime Chapters 1 - 10" to "02-Dragonsteel Prime Chapters 11 - 20", "38a Wisteria Lodge (Part One) from His Last Bow" to "38b Wisteria Lodge (Part Two) from His Last Bow",
+            "Harry Potter et le Prince \u2013 livre Audio complet (Tome 6) | Partie 1/2" to "Harry Potter et le Prince \u2013 livre Audio complet (Tome 6) | Partie 2/2", "Red Rising - 1 of 2 - ReUpload [Red Rising Saga #1]" to "Red Rising - 2 of 2 - ReUpload [Red Rising Saga #1]",
+        )) assertEquals(listOf(a, b), Parts.of(hit(b), listOf(hit(a))).filter { it.on }.map { it.hit.title })
+        assertEquals(1, Parts.of(hit("Dune - 1 of 2 [Dune #1] - Frank Herbert"), listOf(hit("Children of Dune - 1 of 2 [Dune #3] - Frank Herbert"))).count { it.on })
+        // A new part goes where its number belongs, unless the person has an order of their own.
+        val (one, two, three) = listOf(1, 2, 3).map { hit("The Great Gatsby Chapter $it") }
+        assertEquals(listOf(one, two, three), Parts.put(listOf(one, three), two))
+        assertEquals(listOf(three, one, two), Parts.put(listOf(three, one), two))
+        for ((title, numbers) in listOf("Magician - Full Audiobook (2 of 3)" to listOf(2), "Emma (Volume 3) by Jane Austen Vol. 3 of 3" to listOf(3, 3), "Dune Book II, Chapters 4-6" to listOf(2, 4), "Dracula Part Three" to listOf(3), "Dracula 3/12" to listOf(3), "Magic Tree House #3" to listOf(3), "I read 1984" to emptyList(), "1 A Scandal in Bohemia" to listOf(1), "3 hours of rain" to emptyList(), "7-Hour Audiobook" to emptyList(), "Mix of partial parts" to emptyList(), "The Chapter in Civil War" to emptyList()))
             assertEquals(title, numbers, Parts.numbers(title))
         assertEquals("Pride & Prejudice (Audiobook with Rain Sounds", Parts.nameOf("Pride & Prejudice (Audiobook with Rain Sounds) Part 3 | ASMR"))
         assertEquals("Dracula", Parts.nameOf("Chapter 3 - Dracula"))

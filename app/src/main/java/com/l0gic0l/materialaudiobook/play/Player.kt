@@ -260,9 +260,8 @@ class Player(private val context: Context, private val library: Library, client:
         exo.playWhenReady = play
     }
 
-    fun itemsOf(book: Book): List<MediaItem> = book.tracks.mapIndexed { i, t ->
-        val file = library.fileOf(book, t)
-        MediaItem.Builder().setMediaId("${book.id}/$i").setUri(file?.let(Uri::fromFile) ?: Uri.parse(t.url))
+    fun itemsOf(book: Book): List<MediaItem> = library.copiesOf(book).zip(book.tracks).mapIndexed { i, (copy, t) ->
+        MediaItem.Builder().setMediaId("${book.id}/$i").setUri(Uri.parse(copy ?: t.url))
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(if (book.tracks.size == 1) book.title else t.title).setArtist(book.author.ifEmpty { book.title }).setAlbumTitle(book.title).setTrackNumber(i + 1).setTotalTrackCount(book.tracks.size)
                     .setArtworkUri(book.cover?.let { if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it) }).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER).setIsPlayable(true).setIsBrowsable(false).build(),
@@ -343,6 +342,7 @@ class Player(private val context: Context, private val library: Library, client:
     /** Stops [id] and lets go of it, because it is being removed. */
     fun close(id: String) {
         if (state.value.book != id) return
+        keep()
         stayAwake()
         loaded = null
         state.value = Now()
