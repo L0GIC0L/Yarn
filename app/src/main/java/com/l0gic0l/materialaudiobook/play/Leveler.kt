@@ -38,6 +38,8 @@ internal class Leveler : BaseAudioProcessor() {
     override fun onReset() { power = 0.0; turned = 0.0; factor = 1.0 }
 
     override fun queueInput(input: ByteBuffer) {
+        // An empty input can be the very buffer this one answers with.
+        if (!input.hasRemaining()) return
         val out = replaceOutputBuffer(input.remaining())
         if (!on) { out.put(input).flip(); return }
         while (input.hasRemaining()) {

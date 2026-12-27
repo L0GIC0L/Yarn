@@ -82,6 +82,16 @@ class Texts(private val dir: File) {
             return if (at + 400 >= until) null else at..until
         }
 
+        /** The whole sentence that [line] is part of, or as much of it as is there. */
+        fun sentence(words: List<Word>, line: List<Word>): List<Word> {
+            fun ends(w: Word) = w.text.trimEnd('"', '\u201D', '\'').lastOrNull() in ".!?"
+            var from = words.indexOf(line[0]).takeIf { it >= 0 } ?: return line
+            var to = from + line.lastIndex
+            while (from > 0 && to - from < 60 && !ends(words[from - 1])) from--
+            while (to < words.lastIndex && to - from < 60 && !ends(words[to])) to++
+            return words.subList(from, to + 1)
+        }
+
         /** Words in lines as long as a breath: up to the end of a sentence, a pause, or [most] words. */
         fun lines(words: List<Word>, most: Int = 14): List<List<Word>> {
             val lines = ArrayList<List<Word>>()

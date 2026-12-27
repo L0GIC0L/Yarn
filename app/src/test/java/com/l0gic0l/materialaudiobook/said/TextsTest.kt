@@ -70,6 +70,8 @@ class TextsTest {
         assertEquals("He sat down on the stone.", lines[0])
         assertEquals("\u201CWell,\u201D he said, \u201Cthat is that.\u201D", lines[1])
         assertEquals(words.size, Texts.lines(words).sumOf { it.size })
+        val long = Texts.lines("It began. It is a truth universally acknowledged that a single man in possession of a good fortune must want a wife. However".split(' ').mapIndexed { i, w -> Word(w, i * 300L) })
+        assertEquals("It is a truth universally acknowledged that a single man in possession of a good fortune must want a wife.", Texts.sentence(long.flatten(), long[1]).joinToString(" ") { it.text })
         assertTrue(Texts.lines(List(100) { Word("la", it * 100L) }).all { it.size <= 14 })
     }
 

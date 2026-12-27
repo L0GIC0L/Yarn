@@ -17,7 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -137,15 +137,15 @@ private fun Written(model: AppModel, book: Book, part: Float) {
             val g = getting
             if (part < 0.995f) when {
                 g != null && g.trouble == null -> Text(if (g.unpacking) "Unpacking the speech model" else "Fetching the speech model, ${(g.part * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                on -> FilledTonalButton({ model.app.writing.stop(book.id) }, Modifier.height(48.dp)) { Text("Stop") }
+                on -> Button({ model.app.writing.stop(book.id) }, Modifier.height(48.dp)) { Text("Stop") }
                 have.isEmpty() && book.tracks.none { it.page } -> {
                     (g?.trouble ?: "This needs a speech model, once.").let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     val ear = shelfEar(model)
-                    FilledTonalButton({ model.getEar(ear) }, Modifier.height(48.dp)) { Text("Fetch ${ear.label}, ${megabytes(ear.bytes)}") }
+                    Button({ model.getEar(ear) }, Modifier.height(48.dp)) { Text("Fetch ${ear.label}, ${megabytes(ear.bytes)}") }
                 }
                 else -> {
                     Text(job?.trouble ?: "Playing with Read along writes as it goes. The rest can be done at once, best while the phone charges.", style = MaterialTheme.typography.bodyMedium)
-                    FilledTonalButton({ model.app.writing.start(book.id) }, Modifier.height(48.dp)) { Text("Write down the rest") }
+                    Button({ model.app.writing.start(book.id) }, Modifier.height(48.dp)) { Text("Write down the rest") }
                 }
             }
         }

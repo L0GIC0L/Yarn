@@ -51,4 +51,12 @@ class LevelerTest {
     @Test fun `switched off nothing changes`() = voice(2, -20.0).let { assertArrayEquals(it, through(false, it)) }
 
     @Test fun `silence stays silent`() = assertEquals(0, through(true, voice(20, -30.0) + ShortArray(rate * 5)).takeLast(rate * 5).maxOf { abs(it.toInt()) })
+
+    @Test fun `nothing in, nothing out`() {
+        val l = Leveler()
+        l.configure(AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT))
+        l.flush()
+        l.queueInput(androidx.media3.common.audio.AudioProcessor.EMPTY_BUFFER)
+        assertEquals(0, l.output.remaining())
+    }
 }

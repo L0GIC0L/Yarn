@@ -90,7 +90,7 @@ class Links(private val http: Http, private val archive: Archive, private val yo
     /** A page about a book. Without audio on it, the book has no tracks yet, and the person can add files of their own. */
     private suspend fun page(html: String, at: HttpUrl, deep: Boolean): Book {
         val l = Pages.read(html, at)
-        val folder = l.title.startsWith("Index of ")
+        val folder = l.title.startsWith("Index of ") || l.title.startsWith("Directory listing for ")
         // A page that names its own feed knows best, but the feed of a whole site is not the book on this page.
         if (deep && l.feed != null) runCatching { read(http.open(l.feed), deep = false) }.getOrNull()?.takeIf { it.tracks.size >= l.sounds.size && (it.tracks.map { t -> t.url }.containsAll(l.sounds)) && (l.sounds.isNotEmpty() || it.title.equals(l.title, true)) }?.let { return it }
         // The same recording in several formats is one recording.

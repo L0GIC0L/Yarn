@@ -7,7 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -130,7 +130,7 @@ private val BADGES = listOf(Badge.COOKIE, Badge.FLOWER, Badge.PUFFY, Badge.CLOVE
 private fun Found(pages: List<SettingPage>, words: String) {
     val found = findSettings(pages, words)
     if (words.isNotBlank() && found.isEmpty()) Text("Nothing matches \u201C${words.trim()}\u201D", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(32.dp))
-    else BoxWithConstraints(Modifier.fillMaxSize()) {
+    else Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(found, key = { it.first.id }) { (page, rows) ->
                 CompositionLocalProvider(LocalPageTint provides tint(page.turn)) {

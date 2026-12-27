@@ -141,7 +141,7 @@ internal fun Words(model: AppModel, book: Book, now: Now, spot: Spot, modifier: 
         ) {
             itemsIndexed(lines, key = { _, l -> l[0].at to l.size }) { i, line ->
                 val word = if (i == here) line.indexOfLast { it.at <= at } else -1
-                Line(line, i < here, i == here, word, { go(it.at) }) { feel.performHapticFeedback(HapticFeedbackType.LongPress); picked = line }
+                Line(line, i < here, i == here, word, { go(it.at) }) { feel.performHapticFeedback(HapticFeedbackType.LongPress); picked = Texts.sentence(lines.flatten(), line) }
             }
         }
         val waiting = pieces.none { at in it.from until it.until }
@@ -205,7 +205,7 @@ internal fun quoted(text: String, book: Book) = "\u201C$text\u201D\n" + listOf(b
 internal fun Ears(model: AppModel, modifier: Modifier = Modifier) {
     val getting by model.app.voices.getting.collectAsStateWithLifecycle()
     val tick = rememberTick()
-    BoxWithConstraints(modifier) {
+    Box(modifier) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             Text("Read along", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
             val g = getting
