@@ -36,6 +36,9 @@ data class Story(
     val last: String = "",
 )
 
+/** The first and the latest sentences about somebody in a book, up to [until], out of the [count] there are. */
+data class Who(val name: String, val lines: List<Pair<Spot, String>>, val count: Int, val until: Spot)
+
 /** How a story is coming along: first the phone listens, then it writes. */
 data class Telling(val writing: Boolean = false, val part: Float = 0f, val trouble: String? = null)
 
@@ -114,6 +117,24 @@ class Teller(private val library: Library, private val scribe: Hearing, private 
         }
     }
 
+    /** What was said up to [to] and is written down, with the track it is in. Nothing is listened to for it. */
+    private fun said(book: Book, to: Spot): List<Pair<Int, Word>> = stretches(book, begin(book, to, true), to).flatMap { (n, r) -> scribe.texts.words(book, n).filter { it.at >= r.first && it.at < r.last }.map { n to it } }
+
+    /** The names that were said up to [to], the latest first. */
+    suspend fun names(book: Book, to: Spot): List<String> = withContext(Dispatchers.Default) { Names.of(said(book, to).map { it.second.text }) }
+
+    /** What was said of [name] up to [to], word for word. A small model gets too much wrong here, and the book itself says it best. */
+    suspend fun who(book: Book, to: Spot, name: String): Who = withContext(Dispatchers.Default) {
+        val said = said(book, to)
+        val words = said.map { it.second.text }
+        val names = Names.of(words)
+        var meant = names.find { it.equals(name.trim(), true) } ?: name.trim()
+        var all = Names.sentences(words, meant)
+        if (all.isEmpty()) { meant = Names.like(names, name) ?: throw Trouble("\u201C$meant\u201D has not come up so far, or was written down in another way."); all = Names.sentences(words, meant) }
+        val few = if (all.size <= 5) all else all.take(3) + all.takeLast(2)
+        Who(meant, few.map { r -> Spot(said[r.first].first, said[r.first].second.at) to words.subList(r.first, r.last + 1).joinToString(" ") }, all.size, to)
+    }
+
     companion object {
         /** The stretch of a passage. It is counted from the start of the track, so that the same words always make the same passage. */
         const val SPAN = 8 * 60_000L
@@ -139,7 +160,7 @@ class Teller(private val library: Library, private val scribe: Hearing, private 
         fun fitting(story: Story?, book: Book, spot: Spot): Story? =
             story?.takeIf { s -> book.tracks.getOrNull(s.until.track)?.key == s.track && !s.until.after(spot) && (!book.isShow || s.until.track == spot.track) }
 
-        private fun Spot.after(o: Spot) = track > o.track || track == o.track && at > o.at
+        internal fun Spot.after(o: Spot) = track > o.track || track == o.track && at > o.at
 
         /** Where a story up to [to] begins. An episode of a show stands for itself. */
         internal fun begin(book: Book, to: Spot, whole: Boolean): Spot {

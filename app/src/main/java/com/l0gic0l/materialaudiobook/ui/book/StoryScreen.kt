@@ -1,33 +1,47 @@
 package com.l0gic0l.materialaudiobook.ui.book
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +50,8 @@ import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.said.Story
 import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.said.Telling
+import com.l0gic0l.materialaudiobook.said.Who
+import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.Watching
 import com.l0gic0l.materialaudiobook.ui.clock
@@ -45,6 +61,7 @@ import com.l0gic0l.materialaudiobook.ui.components.rememberCoverHue
 import com.l0gic0l.materialaudiobook.ui.expressive.Badge
 import com.l0gic0l.materialaudiobook.ui.expressive.ShapeBadge
 import com.l0gic0l.materialaudiobook.ui.expressive.arriving
+import com.l0gic0l.materialaudiobook.ui.expressive.stackShape
 import com.l0gic0l.materialaudiobook.ui.megabytes
 import com.l0gic0l.materialaudiobook.ui.span
 import com.l0gic0l.materialaudiobook.ui.theme.CoverTheme
@@ -82,6 +99,7 @@ fun StoryScreen(model: AppModel, id: String, onPlayer: () -> Unit, onBack: () ->
                 }
                 if (job != null && job.trouble == null) Coming(job) { model.app.stories.stop(id) }
                 else Ask(model, book, spot, story, job?.trouble)
+                People(model, book, spot, job != null && job.trouble == null) { model.play(book, it); onPlayer() }
                 Text("Your phone writes this by itself, from what was said up to your place. It knows nothing of what comes after, and it can get things wrong.", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -158,6 +176,47 @@ private fun Ask(model: AppModel, book: Book, spot: Spot, story: Story?, trouble:
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button({ model.tellStory(book.id, true) }, Modifier.height(48.dp)) { Text(if (story != null && story.whole) "Catch up" else "From the start") }
                         if (Teller.long(book, spot)) OutlinedButton({ model.tellStory(book.id, false) }, Modifier.height(48.dp)) { Text("Last half hour") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Who was that? For a name that comes up again after a long while. Only what is written down already is looked through. */
+@Composable
+private fun People(model: AppModel, book: Book, spot: Spot, busy: Boolean, onPlay: (Spot) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val teller = model.app.teller
+    // Again when more is written down, which is so once the story is told.
+    val names by produceState(emptyList<String>(), book.id, spot.track, spot.at / 60_000, busy) { value = teller.names(book, spot) }
+    if (names.isEmpty()) return
+    var typed by rememberSaveable(book.id) { mutableStateOf("") }
+    var asked by rememberSaveable(book.id) { mutableStateOf<String?>(null) }
+    val answer by produceState<Result<Who>?>(null, asked) { value = asked?.let { n -> try { Result.success(teller.who(book, spot, n)) } catch (e: Trouble) { Result.failure(e) } } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun ask(name: String) { if (name.isNotBlank()) { keyboard?.hide(); asked = name } }
+    // Whoever has gone back since would hear too much.
+    val who = answer?.getOrNull()?.takeIf { w -> !with(Teller) { w.until.after(spot) } }
+    Surface(Modifier.fillMaxWidth(), shape = corner(32.dp), color = scheme.surfaceContainer) {
+        Column(Modifier.padding(22.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Who was that?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("What the book has said of a name so far. The names you heard last come first.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (n in names.take(12)) FilterChip(n == who?.name, { ask(n) }, { Text(n) }, shape = corner(10.dp))
+            }
+            OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), placeholder = { Text("Another name, as it sounded") }, singleLine = true, shape = corner(28.dp), trailingIcon = { IconButton({ ask(typed) }, enabled = typed.isNotBlank()) { Icon(Icons.Rounded.Search, "Ask") } }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search), keyboardActions = KeyboardActions { ask(typed) })
+            answer?.exceptionOrNull()?.let { Text(it.message.orEmpty(), style = MaterialTheme.typography.bodyMedium) }
+            if (who != null) {
+                Text(if (who.count == 1) "${who.name}, said of once" else if (who.count > who.lines.size) "${who.name}, the first and the latest of ${who.count} times" else "${who.name}, ${who.count} times", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    who.lines.forEachIndexed { i, (at, text) ->
+                        Surface({ onPlay(at) }, Modifier.fillMaxWidth(), shape = stackShape(i, who.lines.size), color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer) {
+                            Column(Modifier.padding(18.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text, style = MaterialTheme.typography.bodyLarge)
+                                Text(listOfNotNull(book.chapters.getOrNull(book.chapterAt(at))?.title?.takeIf { it.isNotEmpty() }, clock(if (book.length > 0) book.elapsed(at) else at.at)).joinToString(", "), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
