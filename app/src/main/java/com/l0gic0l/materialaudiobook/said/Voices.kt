@@ -32,7 +32,7 @@ data class Moving(val ear: Ear, val part: Float = 0f)
  * The models that hear words. They and their engine are in Tritomite, an app of its own that other apps use too. Nothing they
  * hear leaves the phone.
  */
-class Voices(private val context: Context, private val scope: CoroutineScope, private val line: Tritomite = Tritomite(context)) {
+class Voices(private val context: Context, private val scope: CoroutineScope, private val line: Tritomite) {
     /** Where Yarn kept its models up to 0.2.0. */
     private val folder = File(context.noBackupFilesDir, "speech")
 

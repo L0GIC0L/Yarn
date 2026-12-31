@@ -1,0 +1,3 @@
+- The story so far: when you come back to a book, Yarn reminds you of what has happened up to your place, and nothing beyond it. From the start, or only the last half hour
+- It needs Tritomite with a model that writes and a speech model. All of it happens on your phone
+- In the settings under Read along, Yarn can have the story ready every day while the phone charges

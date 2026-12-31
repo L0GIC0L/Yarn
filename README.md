@@ -61,6 +61,13 @@ The phone does the listening itself. One of NVIDIA's Parakeet models, for Englis
 [Tritomite](https://github.com/L0GIC0L/Tritomite), an app that keeps such models once for all apps with its signature. Yarn writes down the chapter that plays and the
 next one, a whole book, or everything you have downloaded, at once or while the phone charges. That saves the battery later. No audio and no text leaves the phone. Videos with captions use those instead.
 
+## The story so far
+
+Whoever comes back to a book after a while can have its story told up to their place: from the start, or only the last half hour.
+The phone writes down what was heard, and Gemma sums it up, both through Tritomite. The model gets to see no word from beyond the
+place, nor the title of the book, so that it can't give away the end. What was summed up once is kept, so the next time only what is new
+is added. By wish the stories of the books in hand are made ready once a day while the phone charges. No text leaves the phone.
+
 ## Backups and the log
 
 Books, places, bookmarks, quotes, categories and settings go into one file, by hand or by themselves every day, week or month, into a folder

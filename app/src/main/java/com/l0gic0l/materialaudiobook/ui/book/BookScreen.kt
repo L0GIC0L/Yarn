@@ -99,6 +99,7 @@ import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
+import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.source.Parts
 import com.l0gic0l.materialaudiobook.source.Torrents
 import com.l0gic0l.materialaudiobook.ui.AppModel
@@ -125,7 +126,7 @@ import com.l0gic0l.materialaudiobook.work.Fetching
 
 /** Everything about one book, in the library or not yet. */
 @Composable
-fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit, onBook: (String) -> Unit = {}, onSaid: () -> Unit = {}) {
+fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> Unit, onDownload: (Book) -> Unit, onBook: (String) -> Unit = {}, onSaid: () -> Unit = {}, onStory: () -> Unit = {}) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val fetching by model.app.downloads.state.collectAsStateWithLifecycle()
@@ -167,6 +168,7 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                             entry("Series") { placing = true }
                             entry("Categories") { collecting = true }
                             if (mine.tracks.isNotEmpty()) entry("What was said") { onSaid() }
+                            if (shelf.of(mine).started && Teller.worth(mine, shelf.of(mine).spot)) entry("The story so far") { onStory() }
                             entry("Choose a cover") { picture.launch("image/*") }
                             if (mine.tracks.withIndex().any { (i, t) -> t.page && mine.marks.none { it.track == i } }) entry("Split by YouTube chapters") { model.splitVideos(mine) }
                             entry("Add audio files") { choose() }
@@ -189,6 +191,8 @@ fun BookScreen(model: AppModel, id: String, onBack: () -> Unit, onPlayer: () -> 
                 if (book == null) item("wait") { Box(Modifier.padding(36.dp)) { preview?.trouble?.let { Trouble(it) { model.load(id) } } ?: LoadingIndicator(Modifier.size(72.dp)) } }
                 else {
                     item("actions") { Actions(model, book, mine != null, shelf.of(book), now.book == id && now.playing, fetching[id], onPlayer, onDownload, ::choose) }
+                    // Whoever has no Tritomite finds it in the menu, and is not told on every page what they lack.
+                    if (mine != null && model.app.teller.home && shelf.of(book).let { it.started && Teller.worth(book, it.spot) }) item("story") { StoryCard(model, book, shelf.of(book).spot, onStory) }
                     if (book.about.isNotEmpty()) item("about") { About(book) }
                     val others = shelf.series(book.series)
                     if (others.size > 1) item("series") { InSeries(book, others, onBook) }

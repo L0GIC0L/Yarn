@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class VoicesTest {
     private val app = RuntimeEnvironment.getApplication()
-    private val voices = Voices(app, CoroutineScope(Dispatchers.Default))
+    private val voices = Voices(app, CoroutineScope(Dispatchers.Default), Tritomite(app))
     private val old = File(app.noBackupFilesDir, "speech/small")
 
     private class Fake : ITritomite.Stub() {

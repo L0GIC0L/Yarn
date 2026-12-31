@@ -28,8 +28,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
+/** What was written down, and who writes down the rest. */
+interface Hearing {
+    val texts: Texts
+    /** Whether there is no model to listen with. */
+    val deaf: Boolean
+    /** Writes down what is missing between two places in track [n] of [book]. [onMore] hears of each piece that is there. */
+    suspend fun writeRange(book: Book, n: Int, range: LongRange, onMore: suspend () -> Unit)
+}
+
 /** Writes down what is said: the chapter that plays and the next one while the person reads along, or a whole book. */
-class Scribe(private val library: Library, private val player: Player, private val voices: Voices, val texts: Texts, private val youtube: YouTube, private val scope: CoroutineScope) {
+class Scribe(private val library: Library, private val player: Player, private val voices: Voices, override val texts: Texts, private val youtube: YouTube, private val scope: CoroutineScope) : Hearing {
     private val sound by lazy { Sound(player.sources) }
 
     private val said = MutableStateFlow<String?>(null)
@@ -38,6 +47,8 @@ class Scribe(private val library: Library, private val player: Player, private v
 
     /** The model to use: the one that was chosen, or whichever is there. */
     private fun ear(): Ear? = voices.there.value.let { have -> library.now.prefs.ear.takeIf { it in have } ?: have.firstOrNull() }
+
+    override val deaf: Boolean get() = ear() == null
 
     init {
         scope.launch {
@@ -146,10 +157,14 @@ class Scribe(private val library: Library, private val player: Player, private v
     suspend fun writeAll(id: String, all: Boolean = true, onPart: suspend (Float) -> Unit) {
         val book = library.now.book(id) ?: return
         val tracks = tracksOf(book, all)
-        for (n in tracks) while (true) {
-            val gap = texts.missing(book, n) ?: break
+        for (n in tracks) writeRange(book, n, 0..Texts.end(book.tracks[n])) { onPart(texts.part(book, tracks)) }
+    }
+
+    override suspend fun writeRange(book: Book, n: Int, range: LongRange, onMore: suspend () -> Unit) {
+        while (true) {
+            val gap = texts.gap(book, n, range.first, range.last) ?: return
             // Whoever reads along writes too, so it is asked each time what is still missing.
-            write(book, n, gap) { at -> onPart(texts.part(book, tracks)); texts.missing(book, n)?.first?.let { kotlin.math.abs(it - at) < 1_000 } == true }
+            write(book, n, gap) { at -> onMore(); texts.gap(book, n, range.first, range.last)?.first?.let { kotlin.math.abs(it - at) < 1_000 } == true }
         }
     }
 
