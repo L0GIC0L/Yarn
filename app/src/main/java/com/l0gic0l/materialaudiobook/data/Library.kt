@@ -269,7 +269,7 @@ private fun Map<String, Progress>.moved(old: Book, new: Book): Map<String, Progr
     val twin = old.tracks.twins()
     val to = new.tracks.withIndex().mapNotNull { (i, t) -> twin(t)?.let { it.url to i } }.toMap()
     fun Spot.moved() = old.tracks.getOrNull(track)?.let { to[it.url] }?.let { copy(track = it) } ?: Spot(track.coerceIn(0, (new.tracks.size - 1).coerceAtLeast(0)), at)
-    return this + (old.id to p.copy(spot = p.spot.moved(), bookmarks = p.bookmarks.map { it.copy(spot = it.spot.moved()) }, trail = p.trail.map { it.copy(spot = it.spot.moved()) }))
+    return this + (old.id to p.copy(spot = p.spot.moved(), bookmarks = p.bookmarks.map { it.copy(spot = it.spot.moved()) }, trail = p.trail.map { it.copy(spot = it.spot.moved()) }, ways = p.ways.map { it.copy(spot = it.spot.moved()) }))
 }
 
 private fun Source.secrets(change: (String) -> String) = copy(token = if (token.isEmpty()) "" else change(token), renew = if (renew.isEmpty()) "" else change(renew))

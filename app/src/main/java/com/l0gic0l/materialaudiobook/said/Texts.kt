@@ -74,6 +74,15 @@ class Texts(private val dir: File) {
     /** Everything that is written down of track [n], in order. */
     fun words(book: Book, n: Int): List<Word> = wordsOf(peek(file(book.id, book.tracks[n].url))).sortedBy { it.at }
 
+    /** The last whole sentence before [spot] and where it begins, when the words around there are written down. */
+    fun lastSaid(book: Book, spot: Spot): Pair<Spot, String>? {
+        val words = book.tracks.getOrNull(spot.track)?.let { words(book, spot.track) }.orEmpty().filter { it.at <= spot.at }
+        // The very last word may still have been on its way.
+        val last = (words.size - 2 downTo 0).firstOrNull { ends(words[it]) } ?: return null
+        if (spot.at - words[last].at > 60_000) return null
+        return sentence(words, listOf(words[last])).let { Spot(spot.track, it[0].at) to it.joinToString(" ") { w -> w.text } }
+    }
+
     /** What is missing of track [n]; null when all of it is there. */
     fun missing(book: Book, n: Int): LongRange? = book.tracks[n].let { t -> gap(spansOf(book.id, t.url), 0, end(t)) }
 
@@ -168,9 +177,10 @@ class Texts(private val dir: File) {
             return if (at + 400 >= until) null else at..until
         }
 
+        private fun ends(w: Word) = w.text.trimEnd('"', '\u201D', '\'').lastOrNull() in ".!?"
+
         /** The whole sentence that [line] is part of, or as much of it as is there. */
         fun sentence(words: List<Word>, line: List<Word>): List<Word> {
-            fun ends(w: Word) = w.text.trimEnd('"', '\u201D', '\'').lastOrNull() in ".!?"
             var from = words.indexOf(line[0]).takeIf { it >= 0 } ?: return line
             var to = from + line.lastIndex
             while (from > 0 && to - from < 60 && !ends(words[from - 1])) from--

@@ -99,6 +99,7 @@ import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.play.Now
+import com.l0gic0l.materialaudiobook.play.Player
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.adaptive.HingeSplit
 import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
@@ -240,7 +241,7 @@ internal fun Face(model: AppModel, book: Book, now: Now, onClose: () -> Unit, on
             IconButton(onClose, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.KeyboardArrowDown, "Close the player", Modifier.size(32.dp)) }
             val left by model.player.leftAt.collectAsStateWithLifecycle()
             Box(Modifier.align(Alignment.Center).padding(horizontal = 100.dp)) {
-                if (left != null) FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = "Back to where you were" }, contentPadding = PaddingValues(horizontal = 16.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Fitting("Go back", Modifier.padding(start = 8.dp)) }
+                if (left != null && now.book == book.id) FilledTonalButton({ tick(); model.player.jumpBack() }, Modifier.semantics { contentDescription = if (left?.note == Player.ASLEEP) "Back to where you were surely awake" else "Back to where you were" }, contentPadding = PaddingValues(horizontal = 16.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Fitting(if (left?.note == Player.ASLEEP) "Awake here" else "Go back", Modifier.padding(start = 8.dp)) }
                 else Fitting(book.left(spot)?.let { "${span((it / if (prefs.realTime) now.speed else 1f).toLong())} left" } ?: "Part ${spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.titleSmall)
             }
             Row(Modifier.align(Alignment.CenterEnd)) {

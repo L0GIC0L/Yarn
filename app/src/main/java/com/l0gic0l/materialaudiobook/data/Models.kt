@@ -107,7 +107,10 @@ data class Book(
 
 /** A place in a book: a track, and milliseconds into it. */
 @Serializable
-data class Spot(val track: Int = 0, val at: Long = 0)
+data class Spot(val track: Int = 0, val at: Long = 0) {
+    /** Whether [other] is in another track, or [ms] and more away. */
+    fun farFrom(other: Spot, ms: Long) = track != other.track || kotlin.math.abs(at - other.at) >= ms
+}
 
 @Serializable
 data class Bookmark(val made: Long, val spot: Spot, val note: String = "", /** What is said there, word for word. */ val quote: String = "") {
@@ -131,11 +134,17 @@ data class Progress(
     val bookmarks: List<Bookmark> = emptyList(),
     /** Where the person began to listen lately, the newest first. */
     val trail: List<Bookmark> = emptyList(),
+    /** Places the person left by a jump, or where they were surely awake before the timer stopped; the note says which. The newest first. */
+    val ways: List<Bookmark> = emptyList(),
     /** Where the person is in each episode of a show, in ms, and the episodes heard to their end; by [Track.key]. */
     val places: Map<String, Long> = emptyMap(),
     val done: Set<String> = emptySet(),
 ) {
     val started: Boolean get() = heard > 0 && !finished
+
+    /** Remembers that the person was at [from], to find the way back. A place is in the list once. */
+    fun leaving(from: Spot, why: String, now: Long = System.currentTimeMillis()): Progress =
+        copy(ways = (listOf(Bookmark(maxOf(now, (ways.firstOrNull()?.made ?: 0) + 1), from, why)) + ways.filter { it.spot.farFrom(from, 10_000) }).take(20))
 
     /** Where to go on in track [n] of [book]. */
     fun spotIn(book: Book, n: Int): Spot = Spot(n, book.tracks.getOrNull(n)?.key?.takeIf { book.isShow && it !in done }?.let { places[it] } ?: 0)

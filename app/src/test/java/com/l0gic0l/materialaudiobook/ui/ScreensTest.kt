@@ -442,6 +442,35 @@ class ScreensTest {
         pages.flatMap { p -> p.groups.flatMap { it.rows }.map { it.title } }.let { assertEquals(it.toSet().size, it.size) }
     }
 
+    @Test fun `nothing is lost`() {
+        fill()
+        val b = model.library.now.book("time")!!
+        val p = model.player
+        fun ways() = model.library.now.of(b).ways
+        rule.runOnUiThread {
+            p.open(b, play = false)
+            p.skip(30); assertTrue("a short skip is no loss", ways().isEmpty())
+            repeat(3) { p.skip(30) }
+            assertEquals(listOf(Spot(4, 312_000)), ways().map { it.spot }); assertEquals(Spot(4, 312_000), p.leftAt.value?.spot)
+            p.jump(Spot(9, 5_000)); assertEquals(Spot(4, 432_000), ways()[0].spot)
+            p.jumpBack(); assertEquals(Spot(4, 432_000), p.spot); assertEquals("going back can be taken back as well", Spot(9, 5_000), ways()[0].spot)
+            // The timer is set, the book goes on for ten minutes, and it stops.
+            p.sleepIn(10); p.exo.seekTo(5, 40_000); p.nod(10 * 60_000L)
+            assertEquals(Spot(4, 432_000), ways()[0].spot); assertEquals(com.l0gic0l.materialaudiobook.play.Player.ASLEEP, p.leftAt.value?.note)
+        }
+        val said = "The Time Traveller smiled round at us. Then, still smiling faintly, he walked slowly out of the room. We heard his slippers".split(' ')
+        val texts = model.app.scribe.texts
+        texts.drop(b.id); texts.add(b.id, b.tracks[4].url, com.l0gic0l.materialaudiobook.said.Piece(420_000, 440_000, said, said.indices.map { 424_000L + it * 380 }))
+        val now = p.now.value
+        val prefs = model.library.now.prefs
+        rule.setContent { AudiobookTheme(prefs) { Surface { PanelPage(Panel.MARKS, model, b, Spot(5, 40_000), now) { } } } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("still smiling faintly", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("panel_ways")
+        rule.onNodeWithText("still smiling faintly", substring = true).performClick()
+        rule.runOnUiThread { assertEquals("at the start of the sentence", Spot(4, 424_000L + 7 * 380), p.spot) }
+        texts.drop(b.id)
+    }
+
     @Test fun `read along, search and quotes`() {
         fill()
         val b = model.library.now.book("pride")!!
