@@ -28,7 +28,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -188,14 +191,17 @@ private fun Line(line: List<Word>, over: Boolean, here: Boolean, word: Int, onWo
 
 /** What can be done with a line. */
 @Composable
-internal fun LinePage(model: AppModel, book: Book, spot: Spot, text: String, onPlay: () -> Unit, onClose: () -> Unit) {
+internal fun LinePage(model: AppModel, book: Book, spot: Spot, text: String, onPlay: () -> Unit, onRemove: (() -> Unit)? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
         Text("\u201C$text\u201D", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        ActionRow("Save as a quote", "It is with the bookmarks of the book", Icons.Rounded.FormatQuote) { model.quote(book, spot, text); onClose() }
+        if (onRemove == null) ActionRow("Save as a quote", "It is with the bookmarks of the book", Icons.Rounded.FormatQuote) { model.quote(book, spot, text); onClose() }
         ActionRow("Play from here", null, Icons.Rounded.PlayArrow) { onPlay(); onClose() }
-        ActionRow("Share this line", null, Icons.Rounded.Share) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quoted(text, book)), null)); onClose() }
+        ActionRow("Share as a picture", "In the colors of the cover", Icons.Rounded.Image) { model.shareCard(book, text); onClose() }
+        ActionRow("Share the voice", "This line as it is read", Icons.Rounded.RecordVoiceOver) { model.shareClip(book, spot, text); onClose() }
+        ActionRow("Share the words", null, Icons.Rounded.Share) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quoted(text, book)), null)); onClose() }
         ActionRow("Copy this line", null, Icons.Rounded.ContentCopy) { context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(book.title, quoted(text, book))); onClose() }
+        if (onRemove != null) ActionRow("Remove this quote", null, Icons.Rounded.Close) { onRemove(); onClose() }
     }
 }
 

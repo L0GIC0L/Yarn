@@ -9,6 +9,7 @@ import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.play.Player
 import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.YouTube
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -144,6 +145,19 @@ class Scribe(private val library: Library, private val player: Player, private v
                 // Between two turns there is time to ask whether anyone still waits for this.
                 if (!more(at)) break
             }
+        }
+    }
+
+    /** Writes the sound of [range] in track [n] of [book] into the file [to]. */
+    suspend fun clip(book: Book, n: Int, range: LongRange, to: File) {
+        val address = Uri.parse(library.copiesOf(book)[n] ?: book.tracks[n].url)
+        runInterruptible(Dispatchers.IO) {
+            val takes = ArrayList<Take>()
+            sound.read(address, range.first, range.last) { takes += it; true }
+            val whole = FloatArray(takes.sumOf { it.sound.size })
+            var at = 0
+            for (t in takes) { t.sound.copyInto(whole, at); at += t.sound.size }
+            Clip.write(to, takes.firstOrNull()?.rate ?: 16_000, whole)
         }
     }
 

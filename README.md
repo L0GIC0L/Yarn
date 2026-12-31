@@ -55,7 +55,7 @@ A page without audio still gives the title, author, description and cover. Then 
 ## Reading along
 
 The player can show the words in place of the cover, and light each one up as it is said. Touch a word to go there, hold a line
-to keep it as a quote. What has been written down can be searched, for the place where something was said.
+to keep it as a quote, or to share it: as words, as a picture in the colors of the cover, or as the voice that read it. What has been written down can be searched, for the place where something was said.
 
 The phone does the listening itself. One of NVIDIA's Parakeet models, for English (104 MB) or for 25 European languages (488 MB), runs in
 [Tritomite](https://github.com/L0GIC0L/Tritomite), an app that keeps such models once for all apps with its signature. Yarn writes down the chapter that plays and the

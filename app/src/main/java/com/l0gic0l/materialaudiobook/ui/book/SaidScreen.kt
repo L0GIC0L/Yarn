@@ -15,7 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import com.l0gic0l.materialaudiobook.data.Bookmark
+import com.l0gic0l.materialaudiobook.ui.player.LinePage
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -30,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Looks through what was said in a book, as far as it has been written down, and keeps its quotes. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaidScreen(model: AppModel, id: String, onPlayer: () -> Unit, onBack: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
@@ -72,6 +79,7 @@ fun SaidScreen(model: AppModel, id: String, onPlayer: () -> Unit, onBack: () -> 
         delay(200)
         value = withContext(Dispatchers.IO) { texts.find(book, words) }
     }
+    var opened by remember { mutableStateOf<Bookmark?>(null) }
     fun play(spot: Spot) { model.play(book, spot); onPlayer() }
     PageScaffold("What was said", onBack, book.title, typing = words.isNotEmpty()) { inside ->
         LazyColumn(inside.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -88,11 +96,12 @@ fun SaidScreen(model: AppModel, id: String, onPlayer: () -> Unit, onBack: () -> 
             if (words.isBlank() && quotes.isNotEmpty()) {
                 item("quotes") { Quotes(book, quotes.map { it.quote }) }
                 itemsIndexed(quotes, key = { _, m -> m.made }) { i, m ->
-                    Told(i, quotes.size, clock(if (book.length > 0) book.elapsed(m.spot) else m.spot.at), { play(m.spot) }, { IconButton({ model.library.progress(id) { copy(bookmarks = bookmarks - m) } }) { Icon(Icons.Rounded.Close, "Remove this quote") } }) { Text("\u201C${m.quote}\u201D", style = MaterialTheme.typography.bodyLarge) }
+                    Told(i, quotes.size, clock(if (book.length > 0) book.elapsed(m.spot) else m.spot.at), { play(m.spot) }, { IconButton({ opened = m }) { Icon(Icons.Rounded.MoreVert, "More about this quote") } }) { Text("\u201C${m.quote}\u201D", style = MaterialTheme.typography.bodyLarge) }
                 }
             } else if (words.isBlank()) item("none") { Text("Hold a line while you read along, and it is kept here as a quote.", Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+    opened?.let { m -> ModalBottomSheet({ opened = null }) { LinePage(model, book, m.spot, m.quote, { play(m.spot) }, { model.library.progress(id) { copy(bookmarks = bookmarks - m) } }) { opened = null } } }
 }
 
 @Composable

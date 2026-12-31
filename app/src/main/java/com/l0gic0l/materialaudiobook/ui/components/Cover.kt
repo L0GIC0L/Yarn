@@ -96,7 +96,11 @@ fun rememberCoverHue(url: String?, title: String): Float {
 }
 
 private suspend fun loadHue(context: Context, url: String): Float? =
-    (SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(48).allowHardware(false).build()) as? SuccessResult)?.image?.toBitmap()?.let(::mainHue)
+    coverOf(context, url, 48)?.let(::mainHue)
+
+/** The cover itself, about [size] pixels wide; null when it can't be had. */
+internal suspend fun coverOf(context: Context, url: String, size: Int): Bitmap? =
+    (SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(size).allowHardware(false).build()) as? SuccessResult)?.image?.toBitmap()
 
 /** The most common hue of a picture, where strong colors count for more; null when it is gray. */
 internal fun mainHue(picture: Bitmap): Float? {

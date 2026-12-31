@@ -83,6 +83,17 @@ class Texts(private val dir: File) {
         return sentence(words, listOf(words[last])).let { Spot(spot.track, it[0].at) to it.joinToString(" ") { w -> w.text } }
     }
 
+    /** From when to when [text] is said that begins at [spot]. Where nothing is written down, as long as it takes to say so many words. */
+    fun time(book: Book, spot: Spot, text: String): LongRange {
+        val count = text.split(' ').size
+        val words = words(book, spot.track)
+        val first = words.indexOfFirst { it.at == spot.at }
+        val last = words.getOrNull(first + count - 1).takeIf { first >= 0 }
+        // The last word ends before the next begins, and has a second at the most.
+        val until = if (last == null) spot.at + count * 420L + 600 else minOf(words.getOrNull(first + count)?.at ?: Long.MAX_VALUE, last.at + 1_000)
+        return (spot.at - 120).coerceAtLeast(0)..until
+    }
+
     /** What is missing of track [n]; null when all of it is there. */
     fun missing(book: Book, n: Int): LongRange? = book.tracks[n].let { t -> gap(spansOf(book.id, t.url), 0, end(t)) }
 
