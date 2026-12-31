@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
@@ -37,7 +38,7 @@ import com.l0gic0l.materialaudiobook.data.StartPage
 import com.l0gic0l.materialaudiobook.data.TextSize
 import com.l0gic0l.materialaudiobook.data.ThemeMode
 import com.l0gic0l.materialaudiobook.data.UiPrefs
-import com.l0gic0l.materialaudiobook.said.Getting
+import com.l0gic0l.materialaudiobook.said.Moving
 import com.l0gic0l.materialaudiobook.source.Place
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.megabytes
@@ -60,8 +61,8 @@ internal class SettingsActions(
     val browse: (String) -> Unit = {},
 )
 
-/** The speech models on the phone, and the one on its way. */
-internal class Ears(val there: Set<Ear> = emptySet(), val getting: Getting? = null, /** How writing down the downloads goes. */ val writing: Fetching? = null, /** How many books are downloaded, and how many of them are written down. */ val books: Int = 0, val written: Int = 0)
+/** The speech models on the phone, and the one that is moving to Tritomite. */
+internal class Ears(val there: Set<Ear> = emptySet(), val moving: Moving? = null, /** How writing down the downloads goes. */ val writing: Fetching? = null, /** How many books are downloaded, and how many of them are written down. */ val books: Int = 0, val written: Int = 0)
 
 private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
@@ -128,23 +129,21 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 switch("Back up the words", "zip folder", Icons.Rounded.FolderZip, p.backupWords, said = if (p.backupTo.isEmpty()) "Turn on automatic backup first" else null) { copy(backupWords = it) }
             },
             group("Who listens") {
-                val getting = ears.getting
                 for (e in Ear.entries) {
                     val have = e in ears.there
-                    val fetching = getting?.takeIf { it.ear == e }
+                    val moving = ears.moving?.takeIf { it.ear == e }
                     action(
                         "Speech model: ${e.label}",
                         when {
-                            fetching?.trouble != null -> fetching.trouble
-                            fetching != null -> if (fetching.unpacking) "Unpacking" else "${(fetching.part * 100).toInt()}%, tap to stop"
+                            moving != null -> "Moving to Tritomite, ${(moving.part * 100).toInt()}%"
                             have && e == p.ear -> "In use"
                             have -> "Ready"
                             !model.app.voices.fits(e) -> "Needs more memory"
-                            else -> megabytes(e.bytes)
+                            else -> "${megabytes(e.bytes)}, from Tritomite"
                         }, if (have && e == p.ear) Icons.Rounded.CheckCircle else Icons.Rounded.Hearing,
-                    ) { if (fetching != null && fetching.trouble == null) model.app.voices.stop() else if (model.app.voices.fits(e)) model.getEar(e) }
+                    ) { if (moving == null && model.app.voices.fits(e)) model.getEar(e) }
                 }
-                for (e in ears.there.sorted()) action("Delete the model for ${e.label}", null, Icons.Rounded.Delete) { model.app.voices.delete(e) }
+                action("Tritomite", if (model.app.voices.home) "Keeps the speech models for all your apps" else "Not installed. It keeps the speech models for all your apps.", Icons.AutoMirrored.Rounded.OpenInNew) { model.openTritomite() }
             },
         )),
         SettingPage("sound", "Sound", "Rain and noise, volume, equalizer", Icons.Rounded.GraphicEq, 55f, listOf(group(null) {

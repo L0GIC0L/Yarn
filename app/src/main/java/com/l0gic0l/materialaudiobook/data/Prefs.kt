@@ -1,5 +1,6 @@
 package com.l0gic0l.materialaudiobook.data
 
+import com.l0gic0l.tritomite.client.Jobs
 import kotlinx.serialization.Serializable
 
 enum class ShelfSort(val label: String) { RECENT("Recently played"), ADDED("Recently added"), TITLE("Title"), AUTHOR("Author"), LENGTH("Length") }
@@ -14,11 +15,10 @@ enum class CoverSize(val label: String, val wide: Int) { SMALL("Small", 116), ME
 enum class ShakeForce(val label: String, val g: Float) { LIGHT("Light", 1.7f), MEDIUM("Medium", 2.4f), STRONG("Strong", 3.2f) }
 
 /** The models that turn speech into words. */
-enum class Ear(val label: String, val about: String, val bytes: Long, val url: String, val sha: String) {
-    SMALL("English", "Quick, and right for most books", 104_337_827, "$MODELS/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b"),
-    LARGE("25 languages", "The most exact, for English and European languages. Takes about three times as long, and 700 MB on the phone.", 488_140_948, "$MODELS/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"),
+enum class Ear(val label: String, val about: String, val bytes: Long, /** What Tritomite calls it. */ val id: String, val files: List<String>) {
+    SMALL("English", "Quick, and right for most books", 104_337_827, Jobs.PART_SPEECH, listOf("model.int8.onnx", "tokens.txt")),
+    LARGE("25 languages", "The most exact, for English and European languages. Takes about three times as long, and 700 MB on the phone.", 488_140_948, Jobs.PART_SPEECH_LARGE, listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")),
 }
-private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
 
 /**
  * Sounds to play behind a book: recordings of [seconds], and three noises that are made and have none. Each [piece] is

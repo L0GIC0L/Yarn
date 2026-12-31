@@ -57,8 +57,8 @@ A page without audio still gives the title, author, description and cover. Then 
 The player can show the words in place of the cover, and light each one up as it is said. Touch a word to go there, hold a line
 to keep it as a quote. What has been written down can be searched, for the place where something was said.
 
-The phone does the listening itself: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs one of NVIDIA's Parakeet models, one for
-English (104 MB) and one for 25 European languages (488 MB), fetched once when you first want it. It writes down the chapter that plays and the
+The phone does the listening itself. One of NVIDIA's Parakeet models, for English (104 MB) or for 25 European languages (488 MB), runs in
+[Tritomite](https://github.com/L0GIC0L/Tritomite), an app that keeps such models once for all apps with its signature. Yarn writes down the chapter that plays and the
 next one, a whole book, or everything you have downloaded, at once or while the phone charges. That saves the battery later. No audio and no text leaves the phone. Videos with captions use those instead.
 
 ## Backups and the log
@@ -96,4 +96,4 @@ and merge to main. GitHub Actions then tests, builds, signs and publishes the ve
 ## License
 
 GPL 3, as the app contains [youtubedl-android](https://github.com/yausername/youtubedl-android).
-The speech models are not part of the app. They are by NVIDIA, under CC BY 4.0.
+The speech models are not part of the app. They are by NVIDIA, under CC BY 4.0. The folder `tritomite` is a copy of `client` from Tritomite.

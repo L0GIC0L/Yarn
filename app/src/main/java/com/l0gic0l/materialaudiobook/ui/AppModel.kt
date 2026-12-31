@@ -1,6 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -78,16 +79,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val notices = Channel<Notice>(Channel.BUFFERED)
     val told = notices.receiveAsFlow()
-    /** Fetches the model [ear], and uses it from then on. */
-    fun getEar(ear: Ear) { prefs { copy(ear = ear) }; if (ear !in app.voices.there.value) app.voices.fetch(ear) { tell("The speech model is ready") } }
+    /** Uses the model [ear] from now on, and goes to Tritomite for it where it is missing. */
+    fun getEar(ear: Ear) { prefs { copy(ear = ear) }; if (ear !in app.voices.there.value) openTritomite(ear) }
 
-    /** Writes down the words of every download, and fetches the model first where there is none. */
+    fun openTritomite(ear: Ear? = null) = try { app.startActivity(app.voices.opening(ear)) } catch (_: ActivityNotFoundException) { tell("No app here can open that page") }
+
+    /** Writes down the words of every download. */
     fun writeDownloads() {
         val start = { app.writing.startAll(); tell(if (library.now.prefs.writeCharging) "Your downloads are written down while the phone charges" else "Writing down your downloads") }
         if (app.voices.there.value.isNotEmpty()) return start()
-        val ear = library.now.prefs.ear
-        app.voices.fetch(ear) { start() }
-        tell("Fetching the speech model first")
+        openTritomite(library.now.prefs.ear)
+        tell("Get the speech model first, then try again")
     }
 
     fun quote(book: Book, spot: Spot, text: String) {

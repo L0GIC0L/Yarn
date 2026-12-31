@@ -2,127 +2,108 @@ package com.l0gic0l.materialaudiobook.said
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.os.Process
-import com.k2fsa.sherpa.onnx.OfflineModelConfig
-import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.l0gic0l.materialaudiobook.data.Ear
 import com.l0gic0l.materialaudiobook.data.Journal
-import com.l0gic0l.materialaudiobook.data.Track
 import com.l0gic0l.materialaudiobook.source.Trouble
-import com.l0gic0l.materialaudiobook.work.DownloadWorker
+import com.l0gic0l.tritomite.client.Jobs
+import com.l0gic0l.tritomite.client.Tritomite
+import com.l0gic0l.tritomite.client.TritomiteTrouble
 import java.io.File
-import java.io.InputStream
-import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.sqrt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
-import okhttp3.OkHttpClient
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
-/** How the fetching of a model is doing. */
-data class Getting(val ear: Ear, val part: Float = 0f, val unpacking: Boolean = false, val trouble: String? = null)
+/** How a model that Yarn has had for itself is moving to Tritomite. */
+data class Moving(val ear: Ear, val part: Float = 0f)
 
-/** The models that hear words, and the one that is at work. Nothing they hear leaves the phone. */
-class Voices(private val context: Context, private val client: () -> OkHttpClient, private val scope: CoroutineScope) {
+/**
+ * The models that hear words. They and their engine are in Tritomite, an app of its own that other apps use too. Nothing they
+ * hear leaves the phone.
+ */
+class Voices(private val context: Context, private val scope: CoroutineScope, private val line: Tritomite = Tritomite(context)) {
+    /** Where Yarn kept its models up to 0.2.0. */
     private val folder = File(context.noBackupFilesDir, "speech")
-    private fun homeOf(ear: Ear) = File(folder, ear.name.lowercase())
 
-    private val have = MutableStateFlow(Ear.entries.filter { File(homeOf(it), DONE).exists() }.toSet())
-    /** The models that are on the phone. */
+    private fun found() = Ear.entries.filter { it.id in line.state.value.parts }.toSet()
+    private val have = MutableStateFlow(found())
+    /** The models that are there, as of the last look. */
     val there: StateFlow<Set<Ear>> = have.asStateFlow()
-    private val going = MutableStateFlow<Getting?>(null)
-    val getting: StateFlow<Getting?> = going.asStateFlow()
-    private var job: Job? = null
+    private val going = MutableStateFlow<Moving?>(null)
+    val moving: StateFlow<Moving?> = going.asStateFlow()
+
+    /** Whether Tritomite is on the phone. */
+    val home: Boolean get() = line.installed
 
     /** Whether this phone has the memory for [ear]. */
     fun fits(ear: Ear): Boolean = ear == Ear.SMALL || Process.is64Bit() && ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem > 5_000_000_000
 
-    fun fetch(ear: Ear, onDone: () -> Unit = {}) {
-        if (going.value?.trouble == null && going.value != null) return
-        going.value = Getting(ear)
-        job = scope.launch {
-            try {
-                folder.mkdirs()
-                val packed = DownloadWorker.fetch(client(), Track(ear.label, ear.url), folder, ear.name.lowercase()) { p -> going.value = Getting(ear, p) }
-                going.value = Getting(ear, 1f, unpacking = true)
-                runInterruptible(Dispatchers.IO) {
-                    try {
-                        val home = homeOf(ear).apply { deleteRecursively(); mkdirs() }
-                        packed.inputStream().buffered().use { unpack(it, home, ear.sha) }
-                        File(home, DONE).createNewFile()
-                    } finally {
-                        packed.delete()
-                    }
-                }
-                have.update { it + ear }
-                going.value = null
-                onDone()
-            } catch (e: CancellationException) {
-                going.value = null
-                throw e
-            } catch (e: Exception) {
-                Journal.note("Speech", "Fetching ${ear.name}: $e")
-                going.value = Getting(ear, trouble = if (e is Trouble) e.message else "The download broke off. Try again.")
+    /** Opens Tritomite with [ear] on offer, or the page to get Tritomite from. */
+    fun opening(ear: Ear? = null): Intent = ((if (ear == null) line.opening() else line.opening(ear.id)) ?: line.getting()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Asks Tritomite what is there. */
+    suspend fun look() {
+        if (line.refresh().here) move()
+        have.value = found()
+    }
+
+    /** Looks again and again, for as long as it is not cancelled: for pages that wait for a model. */
+    suspend fun watch() = line.watch().collect { if (it.here) move(); have.value = found() }
+
+    private val turn = Mutex()
+
+    /** Hands over what an older Yarn has fetched, so that nobody downloads it twice. */
+    private suspend fun move() {
+        if (!folder.exists() || !turn.tryLock()) return
+        try {
+            for (ear in Ear.entries) {
+                val files = ear.files.map { File(File(folder, ear.name.lowercase()), it) }
+                if (!files.all { it.isFile } || !File(files[0].parentFile, "done").exists()) continue
+                going.value = Moving(ear)
+                line.move(ear.id, files) { n, all -> going.value = Moving(ear, n.toFloat() / all.coerceAtLeast(1)) }
+                Journal.note("Speech", "Tritomite has ${ear.name} now")
             }
+            withContext(Dispatchers.IO) { folder.deleteRecursively() }
+        } catch (e: TritomiteTrouble) {
+            // The next look makes another try.
+            Journal.note("Speech", "Moving to Tritomite: ${e.message}")
+        } finally {
+            going.value = null
+            turn.unlock()
         }
     }
-
-    fun stop() { job?.cancel() }
-
-    fun delete(ear: Ear) {
-        close()
-        have.update { it - ear }
-        scope.launch(Dispatchers.IO) { homeOf(ear).deleteRecursively() }
-    }
-
-    private var loaded: Pair<Ear, OfflineRecognizer>? = null
 
     /** The words in [sound], which begins at [from] ms. Takes a while, so not for the main thread. */
-    @Synchronized fun hear(ear: Ear, sound: FloatArray, rate: Int, from: Long): Pair<List<String>, List<Long>> {
+    fun hear(ear: Ear, sound: FloatArray, rate: Int, from: Long): Pair<List<String>, List<Long>> {
         // Silence has no words, and models make some up.
         if (sound.isEmpty() || sqrt(sound.sumOf { (it * it).toDouble() } / sound.size) < 0.0008) return emptyList<String>() to emptyList()
-        val at = loaded?.takeIf { it.first == ear }?.second ?: load(ear)
-        val stream = at.createStream()
+        val ask = Bundle().apply { putString(Jobs.PART, ear.id); putInt(Jobs.RATE, rate) }
+        val bytes = ByteBuffer.allocate(sound.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(sound) }.array()
         try {
-            stream.acceptWaveform(sound, rate)
-            at.decode(stream)
-            return at.getResult(stream).let { joined(it.tokens, it.timestamps, from) }
-        } finally {
-            stream.release()
+            val heard = runBlocking { line.work(Jobs.WORDS, ask, input = { it.write(bytes) }) }
+            return joined(heard.getStringArray(Jobs.TOKENS) ?: emptyArray(), heard.getFloatArray(Jobs.TIMES) ?: FloatArray(0), from)
+        } catch (e: TritomiteTrouble) {
+            // The model may have been deleted over there.
+            scope.launch { look() }
+            throw Trouble(e.message ?: "Tritomite could not write that down")
         }
     }
 
-    private fun load(ear: Ear): OfflineRecognizer {
-        close()
-        val home = homeOf(ear)
-        fun path(name: String) = File(home, name).path
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
-        val model = when (ear) {
-            Ear.SMALL -> OfflineModelConfig(nemo = OfflineNemoEncDecCtcModelConfig(model = path("model.int8.onnx")), tokens = path("tokens.txt"), numThreads = threads)
-            Ear.LARGE -> OfflineModelConfig(transducer = OfflineTransducerModelConfig(encoder = path("encoder.int8.onnx"), decoder = path("decoder.int8.onnx"), joiner = path("joiner.int8.onnx")), tokens = path("tokens.txt"), modelType = "nemo_transducer", numThreads = threads)
-        }
-        val start = System.currentTimeMillis()
-        return OfflineRecognizer(null, OfflineRecognizerConfig(modelConfig = model)).also { loaded = ear to it; Journal.note("Speech", "Loaded ${ear.name} in ${System.currentTimeMillis() - start} ms") }
-    }
-
-    /** Gives the memory back. */
-    @Synchronized fun close() { loaded?.second?.release(); loaded = null }
+    /** Lets Tritomite give the memory back. */
+    fun close() { scope.launch { line.rest() } }
 
     internal companion object {
-        private const val DONE = "done"
-
         /** Puts the pieces of words that a model gives together. A piece that begins a word has a space in front. */
         fun joined(tokens: Array<String>, times: FloatArray, from: Long): Pair<List<String>, List<Long>> {
             val words = ArrayList<StringBuilder>()
@@ -140,27 +121,6 @@ class Voices(private val context: Context, private val client: () -> OkHttpClien
             }
             if (words.lastOrNull()?.isEmpty() == true) { words.removeAt(words.lastIndex); at.removeAt(at.lastIndex) }
             return words.map { it.toString() } to at
-        }
-
-        /** Unpacks the files at the top of an archive, and makes sure it is the one that was meant. */
-        fun unpack(from: InputStream, into: File, sha: String) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val seen = object : InputStream() {
-                override fun read(): Int = from.read().also { if (it >= 0) digest.update(it.toByte()) }
-                override fun read(b: ByteArray, off: Int, len: Int): Int = from.read(b, off, len).also { if (it > 0) digest.update(b, off, it) }
-            }
-            val tar = TarArchiveInputStream(BZip2CompressorInputStream(seen.buffered(1 shl 16)))
-            while (true) {
-                val e = tar.nextEntry ?: break
-                // One folder holds the files of the model, and a further one some recordings to try it with.
-                val path = e.name.split('/').filter { it.isNotEmpty() && it != "." }
-                if (e.isDirectory || path.size != 2 || ".." in path) continue
-                File(into, path[1]).outputStream().use { tar.copyTo(it) }
-            }
-            val rest = ByteArray(1 shl 16)
-            while (seen.read(rest, 0, rest.size) >= 0) Unit
-            if (digest.digest().joinToString("") { "%02x".format(it) } != sha) { into.deleteRecursively(); throw Trouble("The download was damaged. Try again.") }
-            if (!File(into, "tokens.txt").exists()) throw Trouble("The speech model is not what was expected.")
         }
     }
 }

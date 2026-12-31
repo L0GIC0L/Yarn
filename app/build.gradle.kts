@@ -13,8 +13,9 @@ android {
         applicationId = "io.github.l0gic0l.materialaudiobook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+        manifestPlaceholders["label"] = "@string/app_name"
     }
 
     // yt-dlp brings a Python of 14 MB for each kind of processor, so every kind gets an APK of its own.
@@ -29,8 +30,6 @@ android {
     packaging {
         // The Python is a program that Android has to unpack before it can run.
         jniLibs.useLegacyPackaging = true
-        // Only for programs in C.
-        jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
         resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
 
@@ -39,6 +38,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // "-PidSuffix=.test" makes a copy that installs beside the released one, with data of its own.
+            providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it; manifestPlaceholders["label"] = "Yarn test" }
             // Unsigned by default. -PdebugSigned signs with the debug key instead, for an APK that installs straight away.
             if (providers.gradleProperty("debugSigned").isPresent) signingConfig = signingConfigs.getByName("debug")
         }
@@ -108,9 +109,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.youtubedl)
-    implementation(libs.androidx.media3.inspector)
     implementation(libs.commons.compress)
-    implementation("com.k2fsa:sherpa-onnx:${libs.versions.sherpa.get()}@aar")
+    implementation(libs.androidx.media3.inspector)
+    implementation(project(":tritomite"))
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
