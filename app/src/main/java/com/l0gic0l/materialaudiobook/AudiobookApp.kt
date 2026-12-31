@@ -58,7 +58,7 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val servers by lazy { Servers(http, links, folders) }
     val device by lazy { Device(this, library::folderOf) }
     val downloads by lazy { Downloads(this) }
-    val voices by lazy { Voices(this, { http.client }, scope) }
+    val voices by lazy { Voices(this, scope) }
     val scribe by lazy { Scribe(library, player, voices, Texts(File(noBackupFilesDir, "words")), youtube, scope) }
     val writing by lazy { Writing(this) }
     val player by lazy {

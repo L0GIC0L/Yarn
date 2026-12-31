@@ -83,6 +83,7 @@ import com.l0gic0l.materialaudiobook.said.Piece
 import com.l0gic0l.materialaudiobook.said.Texts
 import com.l0gic0l.materialaudiobook.said.Word
 import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.Watching
 import com.l0gic0l.materialaudiobook.ui.megabytes
 import com.l0gic0l.materialaudiobook.ui.motion.rememberTick
 import com.l0gic0l.materialaudiobook.ui.settings.ActionRow
@@ -203,20 +204,21 @@ internal fun quoted(text: String, book: Book) = "\u201C$text\u201D\n" + listOf(b
 /** Asks which model should listen, before there is any. */
 @Composable
 internal fun Ears(model: AppModel, modifier: Modifier = Modifier) {
-    val getting by model.app.voices.getting.collectAsStateWithLifecycle()
+    val voices = model.app.voices
+    val moving by voices.moving.collectAsStateWithLifecycle()
     val tick = rememberTick()
+    // The model may arrive while this is open.
+    Watching(voices)
     Box(modifier) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             Text("Read along", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-            val g = getting
-            if (g != null && g.trouble == null) {
-                Text(if (g.unpacking) "Unpacking" else "${megabytes((g.part * g.ear.bytes).toLong())} of ${megabytes(g.ear.bytes)}", style = MaterialTheme.typography.titleMedium)
-                if (g.unpacking) LinearWavyProgressIndicator(Modifier.widthIn(max = 360.dp).fillMaxWidth()) else LinearWavyProgressIndicator({ g.part }, Modifier.widthIn(max = 360.dp).fillMaxWidth())
-                if (!g.unpacking) TextButton(model.app.voices::stop) { Text("Stop") }
+            val m = moving
+            if (m != null) {
+                Text("Moving your model to Tritomite", style = MaterialTheme.typography.titleMedium)
+                LinearWavyProgressIndicator({ m.part }, Modifier.widthIn(max = 360.dp).fillMaxWidth())
             } else {
-                Text("Choose a speech model. Nothing leaves the phone.", Modifier.widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                g?.trouble?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-                for (e in Ear.entries.filter(model.app.voices::fits)) FilledTonalButton({ tick(); model.getEar(e) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = corner(24.dp), contentPadding = PaddingValues(18.dp, 12.dp)) {
+                Text("Choose a speech model. It is kept in Tritomite, an app that all your apps can share. Nothing leaves the phone.", Modifier.widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                for (e in Ear.entries.filter(voices::fits)) FilledTonalButton({ tick(); model.getEar(e) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = corner(24.dp), contentPadding = PaddingValues(18.dp, 12.dp)) {
                     Icon(Icons.Rounded.Download, null)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text("${e.label}, ${megabytes(e.bytes)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

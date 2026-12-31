@@ -16,15 +16,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // The engine that hears words is only published as a file of its releases.
-        ivy {
-            url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download")
-            patternLayout { artifact("v[revision]/[module]-[revision].[ext]") }
-            metadataSources { artifact() }
-            content { includeGroup("com.k2fsa") }
-        }
     }
 }
 
 rootProject.name = "Yarn"
 include(":app")
+// The way to the app that holds the speech models. A copy of the folder "client" of github.com/L0GIC0L/Tritomite; change it there.
+include(":tritomite")

@@ -44,6 +44,7 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.said.Found
 import com.l0gic0l.materialaudiobook.ui.AppModel
+import com.l0gic0l.materialaudiobook.ui.Watching
 import com.l0gic0l.materialaudiobook.ui.clock
 import com.l0gic0l.materialaudiobook.ui.components.PageScaffold
 import com.l0gic0l.materialaudiobook.ui.expressive.SectionTitle
@@ -126,7 +127,8 @@ private fun Written(model: AppModel, book: Book, part: Float) {
     val writing by model.app.writing.state.collectAsStateWithLifecycle()
     val voices = model.app.voices
     val have by voices.there.collectAsStateWithLifecycle()
-    val getting by voices.getting.collectAsStateWithLifecycle()
+    val moving by voices.moving.collectAsStateWithLifecycle()
+    if (have.isEmpty()) Watching(voices)
     val job = writing[book.id]
     val on = job != null && job.trouble == null
     Surface(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(vertical = 10.dp), shape = corner(28.dp), color = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer) {
@@ -134,14 +136,14 @@ private fun Written(model: AppModel, book: Book, part: Float) {
             val percent = (part * 100).toInt()
             Text(if (part >= 0.995f) "The whole book is written down" else "$percent% is written down", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             LinearWavyProgressIndicator({ part }, Modifier.fillMaxWidth(), color = scheme.primary, trackColor = scheme.primary.copy(alpha = 0.2f), amplitude = { if (on) 1f else 0f })
-            val g = getting
+            val m = moving
             if (part < 0.995f) when {
-                g != null && g.trouble == null -> Text(if (g.unpacking) "Unpacking the speech model" else "Fetching the speech model, ${(g.part * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                m != null -> Text("Moving the speech model to Tritomite, ${(m.part * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                 on -> Button({ model.app.writing.stop(book.id) }, Modifier.height(48.dp)) { Text("Stop") }
                 have.isEmpty() && book.tracks.none { it.page } -> {
-                    (g?.trouble ?: "Needs a speech model").let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Text("Needs a speech model. Tritomite keeps it for all your apps.", style = MaterialTheme.typography.bodyMedium)
                     val ear = shelfEar(model)
-                    Button({ model.getEar(ear) }, Modifier.height(48.dp)) { Text("Fetch ${ear.label}, ${megabytes(ear.bytes)}") }
+                    Button({ model.getEar(ear) }, Modifier.height(48.dp)) { Text("Get ${ear.label}, ${megabytes(ear.bytes)}") }
                 }
                 else -> {
                     job?.trouble?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }

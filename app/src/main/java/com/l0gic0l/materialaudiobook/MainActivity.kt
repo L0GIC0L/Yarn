@@ -13,12 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.lifecycle.lifecycleScope
 import com.google.common.util.concurrent.ListenableFuture
 import com.l0gic0l.materialaudiobook.play.PlayService
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.Opening
 import com.l0gic0l.materialaudiobook.ui.Shell
 import com.l0gic0l.materialaudiobook.ui.motion.AnimationSpeed
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<AppModel>()
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AnimationSpeed.refresh(this)
+        lifecycleScope.launch { model.app.voices.look() }
         // The service is there as long as someone is connected to it; once there is sound it stays by itself.
         link = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayService::class.java))).buildAsync()
     }

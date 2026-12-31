@@ -1,0 +1,3 @@
+- The speech models for reading along move out into Tritomite, an app that all your apps can share them through. Install Tritomite and Yarn hands its models over by itself, with nothing to download again
+- Without Tritomite everything else works as before, and captions of YouTube still do
+- Yarn is about 38 MB smaller

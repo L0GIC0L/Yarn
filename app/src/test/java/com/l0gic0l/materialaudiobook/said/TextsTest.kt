@@ -3,20 +3,14 @@ package com.l0gic0l.materialaudiobook.said
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Spot
 import com.l0gic0l.materialaudiobook.data.Track
-import com.l0gic0l.materialaudiobook.source.Trouble
 import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.source.parse
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.MessageDigest
 import kotlin.math.sin
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -106,21 +100,6 @@ class TextsTest {
         assertEquals(sound.size, takes.sumOf { it.sound.size })
         takes.zipWithNext { a, b -> assertEquals(a.until, b.from) }
         assertFalse(Cuts { false }.add(0, rate, sound))
-    }
-
-    @Test fun `a model is unpacked, but not a damaged one`() {
-        val bytes = ByteArrayOutputStream().also { out ->
-            TarArchiveOutputStream(BZip2CompressorOutputStream(out)).use { t ->
-                for ((name, text) in listOf("./m/tokens.txt" to "a 1", "./m/test/0.wav" to "x", "m/../out" to "bad", "../out" to "bad")) { t.putArchiveEntry(TarArchiveEntry(name).apply { size = text.length.toLong() }); t.write(text.toByteArray()); t.closeArchiveEntry() }
-            }
-        }.toByteArray()
-        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        val into = File(folder.root, "model").apply { mkdirs() }
-        Voices.unpack(bytes.inputStream(), into, sha)
-        assertEquals(listOf("tokens.txt"), into.list()!!.toList())
-        assertEquals(listOf("model"), folder.root.list()!!.toList())
-        assertThrows(Trouble::class.java) { Voices.unpack(bytes.inputStream(), into, "0") }
-        assertFalse(into.exists())
     }
 
     @Test fun `captions of YouTube`() {
