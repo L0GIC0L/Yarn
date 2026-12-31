@@ -84,6 +84,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun openTritomite(ear: Ear? = null) = try { app.startActivity(app.voices.opening(ear)) } catch (_: ActivityNotFoundException) { tell("No app here can open that page") }
 
+    /** Goes to Tritomite for a model that writes. */
+    fun openWriter() = try { app.startActivity(app.teller.opening()) } catch (_: ActivityNotFoundException) { tell("No app here can open that page") }
+
+    /** Has the story of a book told up to where the person is: from the start, or only the last stretch. */
+    fun tellStory(id: String, whole: Boolean) = app.stories.start(id, whole)
+
     /** Writes down the words of every download. */
     fun writeDownloads() {
         val start = { app.writing.startAll(); tell(if (library.now.prefs.writeCharging) "Your downloads are written down while the phone charges" else "Writing down your downloads") }
@@ -104,6 +110,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { player.messages.collect { tell(it, "Try again", act = player::again) } }
         viewModelScope.launch { player.hints.collect { tell(it) } }
         viewModelScope.launch { shelf.map { s -> s.prefs.newEpisodes && s.books.any { it.origin == Origin.FEED } }.distinctUntilChanged().collect { EpisodesWorker.watch(app, it) } }
+        viewModelScope.launch { shelf.map { it.prefs.storyReady to it.prefs.wifiOnly }.distinctUntilChanged().collect { (on, wifi) -> app.stories.keepReady(on, wifi) } }
         // Whoever looks at the app much later does not care any more.
         viewModelScope.launch { player.dodged.collect { s -> tell(s.kind.done, "Undo", System.currentTimeMillis() + 10_000) { player.hear(s) } } }
     }
@@ -371,9 +378,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun removeAll(books: List<Book>) {
         val before = books.map { it to library.now.of(it) }
-        for (b in books) { player.close(b.id); app.downloads.stop(b.id); previews.remove(b.id); app.writing.stop(b.id); library.remove(b.id) }
+        for (b in books) { player.close(b.id); app.downloads.stop(b.id); previews.remove(b.id); app.writing.stop(b.id); app.stories.stop(b.id); library.remove(b.id) }
         // What was written down stays until nobody can want the books back.
-        scope.launch { delay(60_000); for (b in books) if (library.now.book(b.id) == null) app.scribe.texts.drop(b.id) }
+        scope.launch { delay(60_000); for (b in books) if (library.now.book(b.id) == null) { app.scribe.texts.drop(b.id); app.teller.drop(b.id) } }
         tell(if (books.size == 1) "Removed ${books[0].title}" else "Removed ${books.size} books", "Undo") { before.forEach { (b, p) -> library.restore(b, p) } }
     }
 

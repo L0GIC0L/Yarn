@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
@@ -68,6 +69,7 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
 import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
+import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.ui.AppModel
 import com.l0gic0l.materialaudiobook.ui.adaptive.LocalRoom
 import com.l0gic0l.materialaudiobook.ui.adaptive.Room
@@ -89,7 +91,7 @@ import java.time.LocalTime
 import java.time.format.TextStyle
 
 @Composable
-fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit, onPlayer: () -> Unit, onAdd: () -> Unit, onDiscover: () -> Unit) {
+fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit, onPlayer: () -> Unit, onAdd: () -> Unit, onDiscover: () -> Unit, onStory: (String) -> Unit = {}) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val now by model.player.now.collectAsStateWithLifecycle()
     val greeting = remember { when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" } }
@@ -99,7 +101,7 @@ fun ListenScreen(model: AppModel, onBook: (String) -> Unit, onStats: () -> Unit,
             if (shelf.books.isEmpty()) Empty(onAdd, onDiscover)
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.Start) {
                 val current = shelf.current
-                val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
+                val hero: (@Composable (Modifier) -> Unit)? = current.firstOrNull()?.let { book -> { m -> Hero(book, shelf, now.playing && now.book == book.id, m.arriving(0), onOpen = { if (now.book == book.id) onPlayer() else onBook(book.id) }, onStory = if (away(shelf, book) && now.book != book.id && model.app.teller.home) ({ onStory(book.id) }) else null) { if (now.book == book.id) model.player.toggle() else model.play(book) } } }
                 if (wide && hero != null) item("hero") { AsHigh({ hero(Modifier) }) { Days(shelf, onStats, Modifier.arriving(1), null) } }
                 else {
                     if (hero != null) item("hero") { hero(Modifier) }
@@ -137,9 +139,12 @@ private fun Modifier.fadingEdges() = graphicsLayer { compositingStrategy = Compo
     drawRect(Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1 - edge to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
 }
 
+/** Whether [book] has been left alone for so long that some of it may be forgotten. */
+private fun away(shelf: Shelf, book: Book): Boolean = shelf.of(book).let { p -> System.currentTimeMillis() - p.heard > 3 * 24 * 3600_000L && Teller.worth(book, p.spot) }
+
 /** The book in hand, large, in the colors of its cover. */
 @Composable
-private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier, onOpen: () -> Unit, onPlay: () -> Unit) = CoverTheme(rememberCoverHue(book.cover, book.title)) {
+private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier, onOpen: () -> Unit, onStory: (() -> Unit)?, onPlay: () -> Unit) = CoverTheme(rememberCoverHue(book.cover, book.title)) {
     val scheme = MaterialTheme.colorScheme
     val p = shelf.of(book)
     val press = remember { MutableInteractionSource() }
@@ -165,6 +170,7 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
                     Box(contentAlignment = Alignment.Center) { PopIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(36.dp)) }
                 }
             }
+            if (onStory != null) FilledTonalButton(onStory, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(48.dp), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.AutoStories, null, Modifier.size(20.dp)); Text("The story so far", modifier = Modifier.padding(start = 8.dp)) }
         }
     }
 }

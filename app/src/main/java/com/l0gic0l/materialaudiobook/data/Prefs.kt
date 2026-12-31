@@ -97,6 +97,8 @@ data class UiPrefs(
     val writeCharging: Boolean = true,
     /** Writes down what was downloaded, without being asked. */
     val writeNew: Boolean = false,
+    /** Has the story so far ready for whoever comes back, once a day while the phone charges. */
+    val storyReady: Boolean = false,
     /** Puts what was written down beside the backups. */
     val backupWords: Boolean = true,
     /** What is heard softly behind a book, and how loud, in percent. */

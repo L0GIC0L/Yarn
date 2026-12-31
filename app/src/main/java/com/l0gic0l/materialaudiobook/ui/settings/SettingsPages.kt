@@ -126,6 +126,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 ) { if (w != null && w.trouble == null) model.app.writing.stop(Writing.ALL) else if (ears.books > 0) model.writeDownloads() }
                 row("Only while charging", "Writing down whole books") { SwitchRow("Only while charging", null, Icons.Rounded.BatteryChargingFull, p.writeCharging) { v -> model.prefs { copy(writeCharging = v) }; if (w?.waiting == true && w.trouble == null) model.app.writing.startAll() } }
                 switch("New downloads too", "They are written down without asking", Icons.Rounded.AutoMode, p.writeNew) { copy(writeNew = it) }
+                switch("Keep the story so far ready", "Sums up the books you are in, a summary for when you come back", Icons.Rounded.HistoryEdu, p.storyReady, said = if (model.app.teller.home) "Once a day, while the phone charges" else "Needs Tritomite") { copy(storyReady = it) }
                 switch("Back up the words", "zip folder", Icons.Rounded.FolderZip, p.backupWords, said = if (p.backupTo.isEmpty()) "Turn on automatic backup first" else null) { copy(backupWords = it) }
             },
             group("Who listens") {

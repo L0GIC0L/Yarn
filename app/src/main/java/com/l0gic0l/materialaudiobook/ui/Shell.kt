@@ -109,6 +109,7 @@ import com.l0gic0l.materialaudiobook.ui.adaptive.roomFor
 import com.l0gic0l.materialaudiobook.ui.adaptive.splitAt
 import com.l0gic0l.materialaudiobook.ui.book.BookScreen
 import com.l0gic0l.materialaudiobook.ui.book.SaidScreen
+import com.l0gic0l.materialaudiobook.ui.book.StoryScreen
 import com.l0gic0l.materialaudiobook.ui.components.LocalReachesBottom
 import com.l0gic0l.materialaudiobook.ui.components.keyboardUp
 import com.l0gic0l.materialaudiobook.ui.discover.DiscoverScreen
@@ -142,7 +143,7 @@ internal enum class Tab(val label: String, val icon: ImageVector, val chosen: Im
 }
 
 /** What the app was opened for, by the notification, a shortcut, a shared address, or words [said] to an assistant. */
-data class Opening(val player: Boolean = false, val play: Boolean = false, val link: String? = null, val said: String? = null, val book: String? = null)
+data class Opening(val player: Boolean = false, val play: Boolean = false, val link: String? = null, val said: String? = null, val book: String? = null, /** The story so far of [book], and not its page. */ val story: Boolean = false)
 
 /** The whole app. [opening] is what it was opened for, until that has been done. */
 @Composable
@@ -185,6 +186,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     val pair = room == Room.PAIR || room == Room.BOOK
     fun open(id: String) { if (pair && (route == "library" || route == "discover" || route == "source/{id}")) beside = id else nav.navigate("book/$id") { launchSingleTop = true } }
     fun said(id: String) = nav.navigate("said/$id") { launchSingleTop = true }
+    fun story(id: String) = nav.navigate("story/$id") { launchSingleTop = true }
     fun download(start: () -> Unit) {
         // Without the permission downloads run all the same, only unseen.
         if (Build.VERSION.SDK_INT >= 33 && activity?.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -196,7 +198,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
         if (o.play && !model.player.now.value.playing) model.player.toggle()
         if (o.player && (model.player.now.value.book != null || model.library.now.current.isNotEmpty())) player = true
         o.said?.let { words -> model.library.now.sought(words)?.let { model.play(it); player = true } }
-        o.book?.takeIf { model.library.now.book(it) != null }?.let { player = false; nav.navigate("book/$it") { launchSingleTop = true } }
+        o.book?.takeIf { model.library.now.book(it) != null }?.let { player = false; nav.navigate(if (o.story) "story/$it" else "book/$it") { launchSingleTop = true } }
         o.link?.let { link = it; adding = true; player = false }
     }
     LaunchedEffect(Unit) {
@@ -207,7 +209,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
 
     val wide = room == Room.RAIL || room == Room.PAIR || room == Room.BOOK
     fun go(t: Tab) { beside = null; if (t == tab) setting = null; nav.toTab(t.route, t == tab) }
-    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open, onSaid = { said(id) }) }
+    val book: @Composable (String, () -> Unit) -> Unit = { id, back -> BookScreen(model, id, back, onPlayer = { player = true }, onDownload = { b -> download { model.download(b) } }, onBook = ::open, onSaid = { said(id) }, onStory = { story(id) }) }
     val listed: @Composable (@Composable () -> Unit) -> Unit = { list -> ListAndBook(beside, pair, list) { id -> book(id) { beside = null } } }
     val mini: @Composable () -> Unit = { MiniPlayer(model, onOpen = { player = true }) }
     // What drifts behind the Listen page fills the screen, also behind the bars.
@@ -225,7 +227,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                     CompositionLocalProvider(LocalReachesBottom provides false) {
                         Pages(nav, start, motion, { 1 - drift }) { gesture ->
                             screen("stats", gesture, motion) { e -> StatsScreen(model, ::open) { if (e.resumed) nav.popBackStack() } }
-                            screen("listen", gesture, motion) { ListenScreen(model, ::open, onStats = { nav.navigate("stats") { launchSingleTop = true } }, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }) }
+                            screen("listen", gesture, motion) { ListenScreen(model, ::open, onStats = { nav.navigate("stats") { launchSingleTop = true } }, onPlayer = { player = true }, onAdd = { adding = true }, onDiscover = { go(Tab.DISCOVER) }, onStory = ::story) }
                             screen("library", gesture, motion) { listed { LibraryScreen(model, ::open, onAdd = { adding = true }, covered = beside != null || player, onDownload = { b -> download { b.forEach(model::download) } }) } }
                             screen("discover", gesture, motion) { listed { DiscoverScreen(model, ::open, onSource = { beside = null; nav.navigate("source/$it") }, onAdd = { adding = true }) } }
                             screen("settings", gesture, motion) {
@@ -237,6 +239,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                             }
                             screen("book/{id}", gesture, motion) { e -> book(e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
                             screen("said/{id}", gesture, motion) { e -> SaidScreen(model, e.arguments?.getString("id").orEmpty(), onPlayer = { player = true }) { if (e.resumed) nav.popBackStack() } }
+                            screen("story/{id}", gesture, motion) { e -> StoryScreen(model, e.arguments?.getString("id").orEmpty(), onPlayer = { player = true }) { if (e.resumed) nav.popBackStack() } }
                             screen("source/{id}", gesture, motion) { e -> listed { SourceScreen(model, e.arguments?.getString("id").orEmpty(), ::open) { if (e.resumed) { beside = null; nav.popBackStack() } } } }
                         }
                     }

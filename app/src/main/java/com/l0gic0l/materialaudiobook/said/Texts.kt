@@ -30,7 +30,7 @@ class Texts(private val dir: File) {
     /** Which stretches are written down, without their words. */
     private val spans = HashMap<File, List<Piece>>()
 
-    private fun folder(book: String) = File(dir, book.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString(""))
+    private fun folder(book: String) = File(dir, safe(book))
     private fun file(book: String, url: String) = File(folder(book), url.hashCode().toUInt().toString(16) + ".txt")
     private fun flow(book: String, url: String) = synchronized(this) {
         val f = file(book, url)
@@ -60,10 +60,19 @@ class Texts(private val dir: File) {
         open[f]?.let { o -> o.value = (o.value + piece).sortedBy { it.from } }
     }
 
-    /** Where a track ends for whoever does not know how long it is. */
-    private fun end(t: Track) = if (t.seconds > 0) (t.seconds * 1000).toLong() else DAY
-
     fun gap(book: Book, n: Int, from: Long, until: Long): LongRange? = gap(spansOf(book.id, book.tracks[n].url), from, until)
+
+    /** How much between [from] and [until] is missing of track [n], in ms. Of a track of unknown length only what comes before its last words counts. */
+    fun left(book: Book, n: Int, from: Long, until: Long): Long {
+        val all = spansOf(book.id, book.tracks[n].url)
+        val end = if (until < DAY) until else all.maxOfOrNull { it.until } ?: return 0
+        var at = from
+        var sum = 0L
+        while (true) { val g = gap(all, at, end) ?: return sum; sum += g.last - g.first; at = g.last }
+    }
+
+    /** Everything that is written down of track [n], in order. */
+    fun words(book: Book, n: Int): List<Word> = wordsOf(peek(file(book.id, book.tracks[n].url))).sortedBy { it.at }
 
     /** What is missing of track [n]; null when all of it is there. */
     fun missing(book: Book, n: Int): LongRange? = book.tracks[n].let { t -> gap(spansOf(book.id, t.url), 0, end(t)) }
@@ -136,6 +145,12 @@ class Texts(private val dir: File) {
         private const val OPEN = 8
         const val DAY = 24 * 3600_000L
         private val NAME = Regex("([\\p{L}\\p{N}_-]+)/([0-9a-f]+\\.txt)")
+
+        /** The id of a book as the name of a file. */
+        internal fun safe(id: String) = id.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString("")
+
+        /** Where a track ends for whoever does not know how long it is. */
+        internal fun end(t: Track) = if (t.seconds > 0) (t.seconds * 1000).toLong() else DAY
 
         private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
