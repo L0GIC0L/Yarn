@@ -109,6 +109,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.youtubedl)
+    implementation(libs.commons.compress)
     implementation(libs.androidx.media3.inspector)
     implementation(project(":tritomite"))
     debugImplementation(libs.androidx.compose.ui.tooling)
