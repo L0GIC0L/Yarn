@@ -122,6 +122,15 @@ class ScreensTest {
         shot("book_scrolled")
     }
 
+    @Test fun `the shelf at a glance`() {
+        fill(); show()
+        tab("Library")
+        rule.onNodeWithContentDescription("Waiting: 3,", substring = true).performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Moby Dick, or the Whale").assertExists(); rule.onNodeWithText("Frankenstein").assertExists()
+        rule.onNodeWithText("The Time Machine").assertDoesNotExist()
+        rule.onNodeWithText("All").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("In hand: 2,", substring = true).assertExists()
+    }
     @Test fun `every page`() {
         fill()
         show()

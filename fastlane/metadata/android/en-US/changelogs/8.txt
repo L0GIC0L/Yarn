@@ -1,0 +1,4 @@
+- The library begins with what is in hand, what is waiting and what is done, and the time each takes at your speed. Touch one to see only those
+- It also says until when all of it takes, if you go on listening as you do
+- Times that are left count your speed everywhere, not only in the player
+- Books marked as finished without being heard no longer show under Not started

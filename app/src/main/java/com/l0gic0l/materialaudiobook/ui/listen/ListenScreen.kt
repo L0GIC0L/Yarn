@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
-import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.ui.AppModel
@@ -163,7 +162,7 @@ private fun Hero(book: Book, shelf: Shelf, playing: Boolean, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(book.chapters.getOrNull(book.chapterAt(p.spot))?.title.orEmpty(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     LinearWavyProgressIndicator({ p.part(book) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = scheme.primary, trackColor = scheme.primary.copy(alpha = 0.22f), amplitude = { if (playing) 1f else 0f })
-                    Text(book.left(p.spot)?.let { "${span(it)} left" } ?: "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall)
+                    Text(shelf.left(book)?.let { "${span(it)} left" } ?: "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.width(18.dp))
                 Surface({ tick(); onPlay() }, Modifier.size(72.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, shape = rememberMorphingShape(if (playing) MaterialShapes.Cookie9Sided else MaterialShapes.Circle), color = scheme.primary, contentColor = scheme.onPrimary) {

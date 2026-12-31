@@ -30,4 +30,12 @@ class Stats(private val shelf: Shelf, private val today: LocalDate) {
         val left = (book.length - book.elapsed(p.spot)) / 1000.0 / (p.speed ?: shelf.prefs.speed)
         return today.plusDays(ceil(left / pace).toLong().coerceIn(0, 3650))
     }
+
+    /** When everything on the shelf that has an end will have been heard, if they go on like this. Null when that can't be told. */
+    fun ends(): LocalDate? {
+        val open = shelf.books.filter { !it.isShow && it.length > 0 && !shelf.of(it).finished }
+        if (pace < 60 || open.isEmpty()) return null
+        val left = open.sumOf { b -> shelf.of(b).let { p -> (b.length - b.elapsed(p.spot)) / 1000.0 / (p.speed ?: shelf.prefs.speed) } }
+        return today.plusDays(ceil(left / pace).toLong().coerceIn(0, 36500))
+    }
 }

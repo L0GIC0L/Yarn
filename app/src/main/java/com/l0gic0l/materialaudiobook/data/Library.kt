@@ -38,6 +38,9 @@ data class Shelf(
     fun book(id: String?): Book? = books.firstOrNull { it.id == id }
     fun of(book: Book): Progress = progress[book.id] ?: Progress()
 
+    /** What is left of [book], in ms, by the clock of someone who listens at their speed, unless they want the length of the recording. */
+    fun left(book: Book): Long? = of(book).let { p -> book.left(p.spot)?.let { if (prefs.realTime) (it / (p.speed ?: prefs.speed)).toLong() else it } }
+
     /** Books begun and not finished, the latest first. */
     val current: List<Book> get() = books.filter { of(it).started }.sortedByDescending { of(it).heard }
 

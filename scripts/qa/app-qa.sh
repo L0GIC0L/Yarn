@@ -283,6 +283,7 @@ tap "Listen"
 expect "Continue listening"
 shot listen
 tap "Library" --contains
+expect "In hand" --contains
 shot library
 
 # It goes on after Android has ended it.

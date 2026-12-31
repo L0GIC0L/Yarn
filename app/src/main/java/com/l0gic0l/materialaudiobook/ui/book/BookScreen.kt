@@ -97,7 +97,6 @@ import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Origin
 import com.l0gic0l.materialaudiobook.data.Progress
 import com.l0gic0l.materialaudiobook.data.Spot
-import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.source.Parts
@@ -276,8 +275,9 @@ private fun Actions(model: AppModel, book: Book, mine: Boolean, p: Progress, pla
             Text(if (playing) "Pause" else if (book.isShow && !p.started) "Latest episode" else if (p.finished) "Listen again" else if (p.started) "Continue" else "Listen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
         }
         if (p.started) Column(Modifier.padding(horizontal = 6.dp)) {
+            val left = model.library.now.left(book)?.let { "${span(it)} left" }
             LinearWavyProgressIndicator({ p.part(book) }, Modifier.fillMaxWidth().padding(top = 6.dp), amplitude = { if (playing) 1f else 0f })
-            Text(if (book.isShow) listOfNotNull(book.tracks.getOrNull(p.spot.track)?.title, book.left(p.spot)?.let { "${span(it)} left" }).joinToString(" \u00B7 ") else if (book.length > 0) "${(p.part(book) * 100).toInt()}% heard, ${span(book.length - book.elapsed(p.spot))} left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            Text(if (book.isShow) listOfNotNull(book.tracks.getOrNull(p.spot.track)?.title, left).joinToString(" \u00B7 ") else if (book.length > 0) "${(p.part(book) * 100).toInt()}% heard, $left" else "Part ${p.spot.track + 1} of ${book.tracks.size}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         if (busy != null) WorkButton(model, "", false) { }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
