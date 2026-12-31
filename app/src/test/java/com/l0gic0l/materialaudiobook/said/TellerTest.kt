@@ -151,4 +151,35 @@ class TellerTest {
         runBlocking { ears.writeRange(b, 0, 0L..1_200_000L) {} }
         assertFalse("all of it is written down already", teller.deaf(b, Spot(1, 0), true))
     }
+
+    private fun say(track: Int, text: String, from: Long = 0) = text.split(' ').let { w -> ears.texts.add("b", "u$track", Piece(from, from + w.size * 1000L, w, w.indices.map { from + it * 1000L })) }
+
+    @Test fun `who somebody is comes from before the place only`() {
+        val b = book(2, 20)
+        say(0, "At the ball stood Mr. Darcy alone. Then came Mr. Darcy and Jane with a rose. She said that Jane was glad.")
+        say(1, "Much later the old Wickham and Jane met. Then Wickham and Mr. Darcy fought.")
+        runBlocking {
+            assertEquals(listOf("Jane", "Mr Darcy"), teller.names(b, Spot(1, 0)))
+            assertEquals(listOf("Wickham", "Jane", "Mr Darcy").toSet(), teller.names(b, Spot(1, 60_000)).toSet())
+            val w = teller.who(b, Spot(1, 0), "mr darcy")
+            assertEquals("Mr Darcy", w.name)
+            assertEquals(listOf(Spot(0, 0) to "At the ball stood Mr. Darcy alone.", Spot(0, 7_000) to "Then came Mr. Darcy and Jane with a rose."), w.lines)
+            assertEquals("Mr Darcy", teller.who(b, Spot(1, 0), "darsy").name)
+        }
+        assertThrows(Trouble::class.java) { runBlocking { teller.who(b, Spot(1, 0), "Wickham") } }
+        assertTrue("nothing is listened to for it, and no model is asked", ears.heard.isEmpty() && asked.isEmpty())
+    }
+
+    @Test fun `of a name that comes up all the time only the first and the latest are told`() {
+        val b = book(1, 60)
+        say(0, (0 until 400).joinToString(" ") { "Then on day w$it our dear Jane went out again." })
+        val w = runBlocking { teller.who(b, Spot(0, 3_600_000), "Jane") }
+        assertEquals(360, w.count); assertEquals(listOf(0, 1, 2, 358, 359), w.lines.map { (_, t) -> Regex("w(\\d+)").find(t)!!.groupValues[1].toInt() })
+        // Without a full stop anywhere it still ends.
+        assertTrue(Names.sentences(List(5_000) { if (it % 30 == 7) "Jane" else "w$it" }, "Jane").all { it.count() <= 90 })
+        assertTrue(Names.sentences(listOf("Jane"), "  ").isEmpty()); assertNull(Names.like(listOf("Jane"), "Bartholomew"))
+    }
+
+    @Test fun `languages that write every noun with a capital get no list of names`() =
+        assertTrue(Names.of("sie sah den Hund und die Katze im Garten".split(' ').let { w -> List(50) { w }.flatten() }).isEmpty())
 }

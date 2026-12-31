@@ -1,0 +1,3 @@
+- Who was that? On the page of the story so far, touch a name and read what the book has said of it: the first times and the latest, and nothing from beyond your place. Touch a sentence to hear it again
+- Type a name as it sounded, and Yarn finds the one that is meant
+- It looks through what your phone has written down, and needs no model that writes

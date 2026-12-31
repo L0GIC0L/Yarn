@@ -68,6 +68,11 @@ The phone writes down what was heard, and Gemma sums it up, both through Tritomi
 place, nor the title of the book, so that it can't give away the end. What was summed up once is kept, so the next time only what is new
 is added. By wish the stories of the books in hand are made ready once a day while the phone charges. No text leaves the phone.
 
+On the same page a name can be looked up when nobody remembers who that was. Yarn shows the first and the latest sentences about it, word for word, up to
+the place and no further. It asks no model for that: a small one mixed people up too often when it was tried.
+
+What comes next is in the [roadmap](ROADMAP.md).
+
 ## Backups and the log
 
 Books, places, bookmarks, quotes, categories and settings go into one file, by hand or by themselves every day, week or month, into a folder

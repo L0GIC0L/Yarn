@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -119,6 +120,24 @@ class StoryScreensTest {
         settle("From the start"); assertEquals(0, rule.onAllNodesWithText("Bingley", substring = true).fetchSemanticsNodes().size)
         rule.runOnIdle { model.library.progress("pride") { copy(spot = Spot(20, 200_000)) } }
         settle("Catch up"); settle("Mr. Bingley at Netherfield")
+    }
+
+    @Test fun `who was that`() {
+        // It needs no model that writes.
+        install(Jobs.PART_SPEECH)
+        val w = "It was then that Mr. Collins came to Longbourn with Charlotte Lucas. She had told Jane that Mr. Collins would go to Longbourn again, and Jane laughed.".split(' ')
+        model.app.scribe.texts.add("pride", "https://a/3.mp3", Piece(0, 660_000, w, w.indices.map { 290_000L + it * 400 }))
+        show()
+        rule.onNodeWithText("The story so far").performClick()
+        settle("Who was that?")
+        rule.onNodeWithText("Mr Collins").performScrollTo().performClick()
+        settle("Mr Collins, 2 times"); rule.onNodeWithText("It was then that", substring = true).performScrollTo(); shot("story_who")
+        rule.onNodeWithText("Another name, as it sounded").performScrollTo().performTextInput("Wickham")
+        rule.onNodeWithContentDescription("Ask").performClick()
+        settle("has not come up so far"); shot("story_who_unknown")
+        // Whoever goes back to before the first name was said sees none of them.
+        rule.runOnIdle { model.library.progress("pride") { copy(spot = Spot(3, 200_000)) } }
+        rule.waitUntil(20_000) { rule.onAllNodesWithText("Who was that?").fetchSemanticsNodes().isEmpty() }
     }
 
     @Config(qualifiers = "w841dp-h701dp-xhdpi")
