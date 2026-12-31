@@ -4,6 +4,10 @@ import com.l0gic0l.materialaudiobook.ui.expressive.blockShape
 import com.l0gic0l.materialaudiobook.data.Noise
 import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.l0gic0l.materialaudiobook.play.Player
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -35,6 +39,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -193,6 +199,13 @@ private fun Marks(model: AppModel, book: Book, spot: Spot, onClose: () -> Unit) 
                 Entry(m.words(book), time(m.spot), i, marks.size, false, { Icon(if (m.quote.isEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.FormatQuote, null, tint = MaterialTheme.colorScheme.tertiary) }, trailing = {
                     IconButton({ model.library.progress(book.id) { copy(bookmarks = bookmarks - m) } }) { Icon(Icons.Rounded.Close, "Remove this bookmark") }
                 }) { model.player.jump(m.spot); onClose() }
+            }
+            if (progress.ways.isNotEmpty()) item("ways") { Text("Ways back", Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            itemsIndexed(progress.ways, key = { _, m -> "w${m.made}" }) { i, m ->
+                // With the words written down, the last whole sentence tells the place better than a number.
+                val said by produceState<Pair<Spot, String>?>(null, m) { value = withContext(Dispatchers.IO) { model.app.scribe.texts.lastSaid(book, m.spot) } }
+                val asleep = m.note == Player.ASLEEP
+                Entry(said?.let { "\u201C${it.second}\u201D" } ?: m.note, time(m.spot), i, progress.ways.size, false, { Icon(if (asleep) Icons.Rounded.Bedtime else Icons.AutoMirrored.Rounded.Undo, if (said != null) m.note else null, tint = MaterialTheme.colorScheme.primary) }) { model.player.jump(said?.first ?: m.spot); onClose() }
             }
             if (progress.trail.isNotEmpty()) item("trail") { Text("Where you began to listen", Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             itemsIndexed(progress.trail, key = { _, m -> "t${m.made}" }) { i, m ->

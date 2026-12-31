@@ -44,7 +44,7 @@ A page without audio still gives the title, author, description and cover. Then 
 - Goes back a little after a pause: the longer the pause, the further.
 - Downloads go into the app, or into a folder you choose, with a folder of its own for every book.
 - Skips sponsors and other pieces of YouTube videos, by kind, with a way back. The marks come from [SponsorBlock](https://sponsor.ajay.app), under CC BY-NC-SA 4.0.
-- Keeps the place in every book, with a way back after a jump, and to where you began to listen on other days.
+- Keeps the place in every book, with a way back after every jump, accidental touch and sleep timer, and to where you began to listen on other days.
 - Series, whose next book starts by itself, categories, and covers of your own. Choose several books to sort, download or remove them at once.
 - The next parts are fetched while you listen, and cleared once heard. New episodes of podcasts are announced.
 - On an unfolded phone a book lies beside its list, and the chapters beside the cover.

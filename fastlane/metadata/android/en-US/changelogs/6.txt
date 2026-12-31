@@ -1,0 +1,3 @@
+- Nothing lost: every jump can be taken back, also from the notification, the headset and after many skips. The ways back are listed below the bookmarks
+- When the sleep timer has stopped, one touch goes back to where you were surely awake
+- With the words written down, each way back shows the last sentence you heard and starts there

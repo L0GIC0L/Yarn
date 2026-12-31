@@ -99,9 +99,22 @@ class Player(private val context: Context, private val library: Library, client:
     /** Called with a book whenever its place is worth telling others: every minute, on a pause and at its end. */
     var onRest: (Book) -> Unit = {}
 
-    /** Where the person was before the last jump, to go back to. */
-    private val left = MutableStateFlow<Spot?>(null)
-    val leftAt: StateFlow<Spot?> = left.asStateFlow()
+    /** Where the person was before the last jump, or surely awake before the timer stopped, to go back to. It is offered for a while, and then only in the list of ways back. */
+    private val left = MutableStateFlow<Bookmark?>(null)
+    val leftAt: StateFlow<Bookmark?> = left.asStateFlow()
+    private var offered = 0L
+
+    /** Remembers [from] in the list of ways back, and offers it. */
+    private fun leave(from: Spot, why: String) {
+        val id = state.value.book ?: return
+        library.progress(id) { leaving(from, why) }
+        left.value = library.now.progress[id]?.ways?.firstOrNull()
+        offered = 0
+    }
+
+    /** Where the person last did something, so was awake. */
+    private var sure: Spot? = null
+    private fun awake() { sure = spot }
 
     private val cache by lazy { SimpleCache(File(context.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(library.now.prefs.cacheSize.toLong() shl 20), StandaloneDatabaseProvider(context)) }
 
@@ -263,6 +276,7 @@ class Player(private val context: Context, private val library: Library, client:
     private fun began() {
         val id = state.value.book ?: return
         val here = spot
+        awake()
         library.progress(id) {
             val last = trail.firstOrNull()?.spot
             if (last != null && last.track == here.track && kotlin.math.abs(last.at - here.at) < 60_000) this else copy(trail = (listOf(Bookmark(System.currentTimeMillis(), here)) + trail).take(20))
@@ -331,7 +345,10 @@ class Player(private val context: Context, private val library: Library, client:
         val same = state.value.book == book.id && loaded?.tracks?.map { it.url to it.file } == book.tracks.map { it.url to it.file } && exo.mediaItemCount > 0
         if (!same) {
             keep()
-            left.value = null
+            // Whoever nodded off yesterday finds the way back today.
+            left.value = p.ways.firstOrNull()?.takeIf { it.note == ASLEEP && it.made > p.heard - 60_000 }
+            offered = 0
+            if (at != null && p.started && at.farFrom(p.spot, FAR)) library.progress(book.id) { leaving(p.spot, JUMPED) }
             loaded = book
             state.update { it.copy(book = book.id) }
             exo.setMediaItems(itemsOf(book))
@@ -368,6 +385,18 @@ class Player(private val context: Context, private val library: Library, client:
 
     /** Skips [seconds], back when negative, over the ends of files where their lengths are known. */
     fun skip(seconds: Int) {
+        if (loaded == null) return
+        // Several in a row are one way back, to where the first began.
+        val t = SystemClock.elapsedRealtime()
+        val from = ran?.takeIf { t - it.second < 8_000 }?.first ?: spot
+        ran = from to t
+        move(seconds)
+        if (spot.farFrom(from, 60_000)) leave(from, SKIPPED)
+        awake()
+    }
+    private var ran: Pair<Spot, Long>? = null
+
+    private fun move(seconds: Int) {
         val b = loaded ?: return
         val ms = seconds * 1000L
         val target = exo.currentPosition + ms
@@ -387,16 +416,18 @@ class Player(private val context: Context, private val library: Library, client:
     /** Goes to a place far away, and remembers this one. */
     fun jump(to: Spot) {
         if (exo.mediaItemCount == 0) return
-        left.value = spot
+        val from = spot
         keep()
-        exo.seekTo(to.track.coerceIn(0, exo.mediaItemCount - 1), to.at)
+        exo.seekTo(to.track.coerceIn(0, exo.mediaItemCount - 1), to.at.coerceAtLeast(0))
         if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
         keep()
+        if (spot.farFrom(from, FAR)) leave(from, JUMPED) else { left.value = Bookmark(0, from, JUMPED); offered = 0 }
+        awake()
     }
 
     fun jumpBack() {
         val to = left.value ?: return
-        jump(to)
+        jump(to.spot)
         left.value = null
     }
 
@@ -409,14 +440,18 @@ class Player(private val context: Context, private val library: Library, client:
         val target = b.chapters.getOrNull(if (step < 0 && far) at else at + step) ?: return
         keep()
         val to = if (b.isShow && target.track != spot.track && target.at == 0L) library.now.of(b).spotIn(b, target.track) else Spot(target.track, target.at)
+        val from = spot
         exo.seekTo(to.track, to.at)
         keep()
+        if (to.farFrom(from, FAR)) leave(from, JUMPED)
+        awake()
     }
 
     /** The speed of this book. */
     fun speed(value: Float) {
         val id = state.value.book ?: return
         library.progress(id) { copy(speed = value) }
+        awake()
         applySpeed()
     }
 
@@ -424,10 +459,11 @@ class Player(private val context: Context, private val library: Library, client:
         val id = state.value.book ?: return
         val mark = Bookmark(System.currentTimeMillis(), spot, note)
         library.progress(id) { copy(bookmarks = bookmarks + mark) }
+        awake()
     }
 
-    fun sleepIn(minutes: Int) { sleeping.value = (minutes * 60_000L).let { Sleep(it, it) }; listenForShakes(true); exo.volume = 1f }
-    fun sleepAtChapterEnd() { sleeping.value = Sleep(null, 0); listenForShakes(false); exo.volume = 1f }
+    fun sleepIn(minutes: Int) { awake(); sleeping.value = (minutes * 60_000L).let { Sleep(it, it) }; listenForShakes(true); exo.volume = 1f }
+    fun sleepAtChapterEnd() { awake(); sleeping.value = Sleep(null, 0); listenForShakes(false); exo.volume = 1f }
     fun stayAwake() { sleeping.value = null; listenForShakes(false); exo.volume = 1f }
 
     /** Stops [id] and lets go of it, because it is being removed. */
@@ -525,6 +561,8 @@ class Player(private val context: Context, private val library: Library, client:
                     // For whoever goes on at another device while this one still plays, or has run out of power.
                     if (n % 120 == 0) book?.let(onRest)
                     nod(passed)
+                    offered += passed
+                    if (offered > 3 * 60_000) left.value = null
                     dodge()
                 }
             } finally {
@@ -566,7 +604,7 @@ class Player(private val context: Context, private val library: Library, client:
     }
 
     /** Lets the sleep timer run on by [passed] ms. */
-    private fun nod(passed: Long) {
+    internal fun nod(passed: Long) {
         val s = sleeping.value ?: return
         val rest = s.left?.minus(passed) ?: run {
             val b = book ?: return
@@ -576,7 +614,9 @@ class Player(private val context: Context, private val library: Library, client:
         if (rest <= 0) {
             exo.pause()
             stayAwake()
-            library.now.prefs.sleepBack.let { if (it > 0) skip(-it * 60) }
+            val awake = sure?.takeIf { it.farFrom(spot, FAR) }
+            library.now.prefs.sleepBack.let { if (it > 0) { move(-it * 60) } }
+            awake?.let { leave(it, ASLEEP) }
             return
         }
         if (s.left != null) sleeping.value = s.copy(left = rest)
@@ -594,7 +634,7 @@ class Player(private val context: Context, private val library: Library, client:
             val t = SystemClock.elapsedRealtime()
             if (force < library.now.prefs.shake.g || t - last < 2_000) return
             last = t
-            sleeping.value?.takeIf { it.left != null }?.let { sleeping.value = it.copy(left = it.whole); exo.volume = 1f }
+            sleeping.value?.takeIf { it.left != null }?.let { sleeping.value = it.copy(left = it.whole); exo.volume = 1f; awake() }
         }
     }
 
@@ -604,6 +644,13 @@ class Player(private val context: Context, private val library: Library, client:
     }
 
     companion object {
+        /** Why a way back is in the list. */
+        const val JUMPED = "Before a jump"
+        const val SKIPPED = "Before you skipped"
+        const val ASLEEP = "Last touch before the timer stopped"
+        /** Less than this many ms is no loss. */
+        private const val FAR = 30_000L
+
         private val SPEECH = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
         /** Longer than YouTube may take. */
         private const val STUCK = 160_000L

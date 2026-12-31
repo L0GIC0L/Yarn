@@ -89,6 +89,9 @@ class PlayService : MediaLibraryService() {
         private val skips get() = app.library.now.prefs.headsetSkips
         private fun ahead() = if (skips) app.player.skip(app.library.now.prefs.forward) else app.player.chapter(1)
         private fun back() = if (skips) app.player.skip(-app.library.now.prefs.back) else app.player.chapter(-1)
+        // The bar in the notification is easily touched by accident, so there is a way back from it.
+        override fun seekTo(positionMs: Long) = app.player.jump(Spot(currentMediaItemIndex, positionMs))
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) = app.player.jump(Spot(mediaItemIndex, positionMs))
         override fun seekToNext() = ahead()
         override fun seekToNextMediaItem() = ahead()
         override fun seekToPrevious() = back()
