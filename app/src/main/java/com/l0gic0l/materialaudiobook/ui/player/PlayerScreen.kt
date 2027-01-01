@@ -325,9 +325,10 @@ private fun Controls(model: AppModel, book: Book, now: Now, spot: Spot, playing:
             Key(0.9f, 76.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(26.dp), "Forward ${prefs.forward} seconds", { ready { model.player.skip(prefs.forward) } }) { Text("+${prefs.forward}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold) }
             Key(0.62f, 60.dp, scheme.secondaryContainer, scheme.onSecondaryContainer, corner(20.dp), "Next chapter", { ready { model.player.chapter(1) } }) { Icon(Icons.Rounded.SkipNext, null) }
         }
-        val marks = model.shelf.collectAsStateWithLifecycle().value.of(book).bookmarks.size
+        val shelf = model.shelf.collectAsStateWithLifecycle().value
+        val marks = shelf.of(book).bookmarks.size
         Row(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(top = 18.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val speed = if (now.book == book.id) now.speed else model.shelf.value.of(book).speed ?: prefs.speed
+            val speed = if (now.book == book.id) now.speed else shelf.speedOf(shelf.of(book))
             Tool(Icons.Rounded.Speed, times(speed), "Speed", speed != 1f, 0) { ready { onPanel(Panel.SPEED) } }
             Tool(Icons.Rounded.Bedtime, sleep?.let { s -> s.left?.let { clock(it + 999) } ?: "Chapter" } ?: "Sleep", "Sleep timer", sleep != null, 1) { ready { onPanel(Panel.SLEEP) } }
             Tool(if (marks > 0) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd, if (marks > 0) "$marks" else "Mark", "Bookmarks", marks > 0, 2) { ready { onPanel(Panel.MARKS) } }

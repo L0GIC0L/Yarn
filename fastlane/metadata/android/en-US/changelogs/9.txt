@@ -1,0 +1,3 @@
+- The same pace in every book: slow readers go a little faster and quick ones a little slower. Switch it on where you set the speed, in a book that sounds right to you
+- Yarn learns how fast a book is read from its words, or listens to three minutes of it with the speech model
+- A book can still have a speed of its own

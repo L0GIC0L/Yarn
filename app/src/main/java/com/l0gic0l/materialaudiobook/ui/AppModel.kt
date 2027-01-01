@@ -48,9 +48,11 @@ import com.l0gic0l.materialaudiobook.ui.player.QuoteCard
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -102,6 +104,30 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (app.voices.there.value.isNotEmpty()) return start()
         openTritomite(library.now.prefs.ear)
         tell("Get the speech model first, then try again")
+    }
+
+    private var pacing: Job? = null
+    /** Why the pace could not be kept. It is said where that was asked for, as a message would lie behind the sheet. */
+    val noPace = MutableStateFlow<String?>(null)
+    /** Has every book read at the pace that [book] has now, or each at its own speed again. */
+    fun samePace(book: Book, on: Boolean) {
+        pacing?.cancel()
+        noPace.value = null
+        val speed = player.now.value.speed
+        if (!on) {
+            library.progress(book.id) { copy(speed = speed) }
+            prefs { copy(pace = 0) }
+            return
+        }
+        pacing = viewModelScope.launch {
+            val able = app.pacer.can(book, player.spot)
+            val words = app.pacer.find(book, player.spot)
+            if (words == null) { noPace.value = if (able) "The reader can't be understood here. Try again further on" else "Yarn needs the speech model for that. It is in the settings, under Read along"; return@launch }
+            // In this order the book keeps its speed all the while.
+            prefs { copy(pace = (words * speed).roundToInt()) }
+            library.progress(book.id) { copy(speed = null) }
+            player.applySpeed()
+        }
     }
 
     fun quote(book: Book, spot: Spot, text: String) {

@@ -3,6 +3,7 @@ package com.l0gic0l.materialaudiobook.ui.player
 import com.l0gic0l.materialaudiobook.ui.expressive.blockShape
 import com.l0gic0l.materialaudiobook.data.Noise
 import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Thunderstorm
@@ -139,7 +141,12 @@ internal fun Chapters(model: AppModel, book: Book, spot: Spot, onClose: () -> Un
 
 @Composable
 private fun Speed(model: AppModel, now: Now) {
-    val prefs = model.shelf.collectAsStateWithLifecycle().value.prefs
+    val shelf = model.shelf.collectAsStateWithLifecycle().value
+    val prefs = shelf.prefs
+    val book = shelf.book(now.book)
+    val noPace by model.noPace.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) { onDispose { model.noPace.value = null } }
+    val busy by model.app.pacer.busy.collectAsStateWithLifecycle()
     val tick = rememberTick()
     fun set(v: Float) { if (v != now.speed) { tick(); model.player.speed(v) } }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -149,6 +156,17 @@ private fun Speed(model: AppModel, now: Now) {
         ConnectedChoice(steps.map(::times), steps.indexOf(now.speed), Modifier.padding(horizontal = 20.dp), perRow = 6) { set(steps[it]) }
         Surface(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column {
+                if (book != null) {
+                    val p = shelf.of(book)
+                    val says = when {
+                        busy == book.id -> "Listening to the reader"
+                        prefs.pace == 0 -> noPace ?: if (p.words > 0) "The others follow this one: ${(p.words * now.speed).roundToInt()} words a minute" else "The others follow this one, however fast their readers are"
+                        p.speed != null -> "This one has a speed of its own"
+                        p.words > 0 -> "${prefs.pace} words a minute, where this reader says ${p.words}"
+                        else -> "${prefs.pace} words a minute, once the reader was heard"
+                    }
+                    SwitchRow("Same pace in every book", says, Icons.Rounded.Straighten, prefs.pace > 0 || busy == book.id) { v -> model.samePace(book, v) }
+                }
                 SwitchRow("Skip silence", null, Icons.Rounded.ContentCut, prefs.skipSilence) { v -> model.prefs { copy(skipSilence = v) } }
                 ChoiceRow("Sound", null, Icons.Rounded.GraphicEq, SoundShape.entries.map { it.label }, prefs.sound.ordinal) { v -> model.prefs { copy(sound = SoundShape.entries[v]) } }
                 ChoiceRow("Voice boost", null, Icons.Rounded.RecordVoiceOver, listOf("Off", "+3 dB", "+6 dB", "+9 dB"), prefs.boost) { v -> model.prefs { copy(boost = v) } }
