@@ -246,7 +246,8 @@ folder() {
   tap "Downloads and storage"
   scroll_to "Download folder"
   tap "Download folder"
-  sleep 3
+  # Android's own window moves for a while, and can't be read until it is still.
+  sleep 8
   shot folder-picker
   scroll_to "Audiobooks"
   tap "Audiobooks"
@@ -258,6 +259,8 @@ folder() {
   shot folder-set
   # Settings has a page of that name too, and the tab is below it.
   tap "Library" --bottom
+  # Without the three cards on top the book is clear of the small player, which has its name too, also on a small screen.
+  tap "In hand" --contains
   tap "Emma" --contains
   scroll_to "Download"
   tap "Download"
@@ -283,6 +286,9 @@ tap "Listen"
 expect "Continue listening"
 shot listen
 tap "Library" --contains
+# The choice made for the folder above still holds.
+tap "All"
+expect "In hand" --contains
 shot library
 
 # It goes on after Android has ended it.

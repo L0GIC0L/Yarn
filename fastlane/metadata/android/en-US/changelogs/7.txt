@@ -1,0 +1,3 @@
+- Share a quote as a picture, in the colors of the cover
+- Share a quote as the voice that read it, as a short sound file
+- Every saved quote has a menu of its own: play, share, copy, remove

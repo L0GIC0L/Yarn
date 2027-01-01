@@ -57,6 +57,7 @@ import com.l0gic0l.materialaudiobook.ui.theme.AudiobookTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +122,15 @@ class ScreensTest {
         shot("book_scrolled")
     }
 
+    @Test fun `the shelf at a glance`() {
+        fill(); show()
+        tab("Library")
+        rule.onNodeWithContentDescription("Waiting: 3,", substring = true).performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Moby Dick, or the Whale").assertExists(); rule.onNodeWithText("Frankenstein").assertExists()
+        rule.onNodeWithText("The Time Machine").assertDoesNotExist()
+        rule.onNodeWithText("All").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("In hand: 2,", substring = true).assertExists()
+    }
     @Test fun `every page`() {
         fill()
         show()
@@ -471,6 +481,16 @@ class ScreensTest {
         texts.drop(b.id)
     }
 
+    @Test fun `a quote as a picture`() {
+        val card = com.l0gic0l.materialaudiobook.ui.player.QuoteCard(rule.activity)
+        val cover = android.graphics.Bitmap.createBitmap(300, 420, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB04A3A.toInt()) }
+        val short = "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."
+        card.paint(short, "Pride and Prejudice", "Jane Austen", 8f, cover).captureRoboImage("src/test/screenshots/quote_short.png")
+        card.paint(List(6) { short }.joinToString(" "), "The Adventures of Sherlock Holmes and all of his other stories in one book", "", 220f, null).captureRoboImage("src/test/screenshots/quote_long.png")
+        assertTrue("a few words are large", card.fit("Call me Ishmael.", 900, 870).layoutInput.style.fontSize.value > 90)
+        assertTrue("too much is cut", card.fit(List(40) { short }.joinToString(" "), 900, 870).hasVisualOverflow)
+    }
+
     @Test fun `read along, search and quotes`() {
         fill()
         val b = model.library.now.book("pride")!!
@@ -493,8 +513,18 @@ class ScreensTest {
         rule.onNodeWithText("Save as a quote").performClick()
         rule.waitForIdle()
         assertTrue(model.library.now.of(b).bookmarks.last().quote.startsWith("It is a truth"))
+        model.library.now.of(b).bookmarks.last().let { m ->
+            assertEquals("up to the next sentence", 303_880L..304_000L + m.quote.split(' ').size * 330, texts.time(b, m.spot, m.quote))
+            assertEquals("a guess where nothing is written down", 9_880L..10_000L + 3 * 420 + 600, texts.time(b, Spot(2, 10_000), "Call me Ishmael."))
+        }
         rule.onNodeWithContentDescription("Search what was said").performClick()
         shot("said")
+        rule.onNodeWithContentDescription("More about this quote").performClick()
+        shot("said_quote")
+        rule.onNodeWithText("Share the voice").assertExists()
+        rule.onNodeWithText("Play from here").assertExists()
+        rule.onNodeWithText("Copy this line").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Share the voice").fetchSemanticsNodes().isEmpty() }
         rule.onNode(hasSetTextAction()).performTextInput("truth")
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Said 2 times").fetchSemanticsNodes().isNotEmpty() }
         shot("said_found")

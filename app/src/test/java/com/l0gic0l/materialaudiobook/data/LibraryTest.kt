@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.TestScope
+import com.l0gic0l.materialaudiobook.ui.library.Filter
+import com.l0gic0l.materialaudiobook.ui.library.glance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -190,6 +192,14 @@ class LibraryTest {
         assertEquals(1800L, stats.pace)
         // An hour is left at double speed, which is two days of half an hour.
         assertEquals(today.plusDays(2), stats.ends(l.now.books[0]))
+        assertEquals(3_600_000L, l.now.left(b))
+        // One that waits comes on top, at the usual speed, and a show or a finished book does not.
+        l.add(book("1").copy(id = "w", link = "w", tracks = listOf(Track("1", "w1", 3600.0))))
+        l.add(book("1").copy(id = "s", link = "s", tracks = listOf(Track("1", "s1", 3600.0)), show = true))
+        l.add(book("1").copy(id = "f", link = "f", tracks = listOf(Track("1", "f1", 3600.0)))); l.progress("f") { copy(finished = true) }
+        assertEquals(today.plusDays(4), Stats(l.now, today).ends())
+        assertEquals(1 to 3_600_000L, l.now.glance(Filter.STARTED)); assertEquals(2 to 3_600_000L, l.now.glance(Filter.NEW)); assertEquals(1 to 3_600_000L, l.now.glance(Filter.FINISHED))
+        listOf("w", "s", "f").forEach { l.remove(it) }
         // What was heard outlives the book, and comes along in a backup without counting twice.
         val text = l.backup()
         l.remove("b")

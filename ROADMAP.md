@@ -4,18 +4,16 @@ Small releases, one idea each. The order can change. What is done is in the [rel
 
 ## Now
 
-- **0.6: Nothing lost.** Every jump, sleep timer and accidental touch can be taken back, with the last sentence that was surely heard.
+- **0.8: The shelf at a glance.** What is in hand, what is waiting and what is done, with the time that is left at your speed.
 
 ## Next
 
-- **0.7: Quotes worth sharing.** A quote as a picture in the colors of the cover, or as a clip of the reader's voice.
-- **0.8: The shelf at a glance.** What is in hand, what is waiting and what is done, with the time that is left at your speed.
+- **0.9: The same pace in every book.** Speed that follows the reader: slow readers a little faster, quick ones a little slower.
 
 ## Later
 
 - Notes on a chapter just heard, for books one learns from, with [Tritomite](https://github.com/L0GIC0L/Tritomite).
 - A player on the watch.
-- Speed that follows the reader: the same pace in every book.
 - Names in languages that write every noun with a capital.
 - 1.0 once a few long books were heard to the end without a hitch.
 

@@ -39,6 +39,12 @@ import com.l0gic0l.materialaudiobook.source.YouTube
 import com.l0gic0l.materialaudiobook.source.idOf
 import com.l0gic0l.materialaudiobook.work.BackupWorker
 import com.l0gic0l.materialaudiobook.work.EpisodesWorker
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import com.l0gic0l.materialaudiobook.ui.components.coverOf
+import com.l0gic0l.materialaudiobook.ui.components.hueOf
+import com.l0gic0l.materialaudiobook.ui.components.mainHue
+import com.l0gic0l.materialaudiobook.ui.player.QuoteCard
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +108,37 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val mark = Bookmark(System.currentTimeMillis(), spot, quote = text)
         library.progress(book.id) { copy(bookmarks = bookmarks + mark) }
         tell("Quote saved", "Undo") { library.progress(book.id) { copy(bookmarks = bookmarks - mark) } }
+    }
+
+    /** Shares [text] as a picture in the color of the cover. */
+    fun shareCard(book: Book, text: String) = hand("image/png", "${nameFor(book)}.png") { to ->
+        val cover = book.cover?.let { coverOf(app, it, 420) }
+        val picture = withContext(Dispatchers.Default) { QuoteCard(app).paint(text, book.title, book.author, cover?.let(::mainHue) ?: hueOf(book.title), cover) }
+        withContext(Dispatchers.IO) { to.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    /** Shares how [text] sounds, which is said at [spot]. */
+    fun shareClip(book: Book, spot: Spot, text: String) = hand("audio/mp4", "${nameFor(book)}.m4a") { to ->
+        val range = withContext(Dispatchers.IO) { app.scribe.texts.time(book, spot, text) }
+        app.scribe.clip(book, spot.track, range, to)
+    }
+
+    private fun nameFor(book: Book) = book.title.map { if (it.isLetterOrDigit() || it in " -_") it else ' ' }.joinToString("").trim().take(60).ifEmpty { "Quote" }
+
+    private var handing: Job? = null
+    /** Has [make] write a file, and lets the person choose an app for it. */
+    private fun hand(type: String, name: String, make: suspend (File) -> Unit) {
+        handing?.cancel()
+        handing = viewModelScope.launch {
+            try {
+                val to = withContext(Dispatchers.IO) { File(app.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }.resolve(name) }
+                make(to)
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", to)
+                val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri(null, uri)
+                app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { tell(trouble(e)) }
+        }
     }
 
     fun tell(text: String, action: String? = null, until: Long = Long.MAX_VALUE, act: () -> Unit = {}) { notices.trySend(Notice(text, action, until, act)) }

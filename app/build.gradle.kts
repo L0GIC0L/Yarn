@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.l0gic0l.materialaudiobook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.8.0"
         manifestPlaceholders["label"] = "@string/app_name"
     }
 

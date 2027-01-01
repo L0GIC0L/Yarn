@@ -82,8 +82,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.materialaudiobook.data.Book
 import com.l0gic0l.materialaudiobook.data.Shelf
+import com.l0gic0l.materialaudiobook.data.Stats
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import com.l0gic0l.materialaudiobook.data.ShelfSort
-import com.l0gic0l.materialaudiobook.data.left
 import com.l0gic0l.materialaudiobook.data.part
 import com.l0gic0l.materialaudiobook.source.Series
 import com.l0gic0l.materialaudiobook.ui.AppModel
@@ -124,7 +136,7 @@ internal fun Shelf.listed(filter: Filter, words: String): List<Book> {
         asked.all { it in text } && when (filter) {
             Filter.ALL -> !prefs.hideFinished || !p.finished || asked.isNotEmpty()
             Filter.STARTED -> p.started
-            Filter.NEW -> p.heard == 0L
+            Filter.NEW -> p.heard == 0L && !p.finished
             Filter.FINISHED -> p.finished
             Filter.DOWNLOADED -> b.tracks.any { it.file != null }
             Filter.DEVICE -> b.onDevice && b.tracks.none { it.file != null }
@@ -195,16 +207,17 @@ fun LibraryScreen(model: AppModel, onBook: (String) -> Unit, onAdd: () -> Unit, 
                     }
                 }
                 val numbered = pile?.series == true
+                val glance = pile == null && view == View.BOOKS && filter == Filter.ALL && words.isNullOrBlank() && chosen == null && shelf.books.size > 1
                 val room = if (chosen != null) 148.dp else 104.dp
                 if (shown.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     val none = filter == Filter.ALL && words.isNullOrBlank()
                     ShapeBadge(if (none) Icons.AutoMirrored.Rounded.LibraryBooks else Icons.Rounded.SearchOff, Badge.COOKIE, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 96.dp)
                     Text(if (none) view.nothing else "No book fits.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
                 } else if (shelf.prefs.grid) LazyVerticalGrid(GridCells.Adaptive(shelf.prefs.coverSize.wide.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, room), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { Count(shown, view) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { if (glance) Glance(shelf) { filter = it } else Count(shown, view) }
                     itemsIndexed(shown, key = { _, p -> p.id }) { i, p -> Tile(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), Modifier.animateItem().first(i), { toggle(p) }) { touch(p) } }
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, room), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    item { Count(shown, view) }
+                    item { if (glance) Glance(shelf) { filter = it } else Count(shown, view) }
                     itemsIndexed(shown, key = { _, p -> p.id }) { i, p -> Line(p, shelf, numbered, chosen?.containsAll(p.books.map { it.id }), stackShape(i, shown.size), Modifier.animateItem().first(i), { toggle(p) }) { touch(p) } }
                 }
             }
@@ -293,6 +306,49 @@ private fun Count(shown: List<Pile>, view: View) {
     Text(listOfNotNull(groups, if (books.size == 1) "1 book" else "${books.size} books", span(length).takeIf { length > 0 }).joinToString(", "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
 }
 
+/** What is in hand, what waits and what is done, with the time each takes. A touch shows only those. */
+@Composable
+private fun Glance(shelf: Shelf, onFilter: (Filter) -> Unit) = Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val groups = listOf(
+            Triple(Filter.STARTED, "In hand", Icons.Rounded.Headphones) to (scheme.primaryContainer to scheme.onPrimaryContainer),
+            Triple(Filter.NEW, "Waiting", Icons.Rounded.HourglassTop) to (scheme.tertiaryContainer to scheme.onTertiaryContainer),
+            Triple(Filter.FINISHED, "Done", Icons.Rounded.DoneAll) to (scheme.surfaceContainerHigh to scheme.onSurface),
+        )
+        for ((group, colors) in groups) {
+            val (filter, name, icon) = group
+            val (count, time) = remember(shelf, filter) { shelf.glance(filter) }
+            val note = if (count == 0) "None" else if (time < 60_000) if (count == 1) "1 book" else "$count books" else if (filter == Filter.FINISHED) hours(time) else "${hours(time)} left"
+            val press = remember { MutableInteractionSource() }
+            Surface({ onFilter(filter) }, Modifier.weight(1f).fillMaxHeight().pressScale(press).clearAndSetSemantics { contentDescription = "$name: $count, $note"; role = Role.Button; onClick("Show these") { onFilter(filter); true } }, enabled = count > 0, shape = corner(24.dp), color = colors.first, contentColor = colors.second, interactionSource = press) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$count", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                        Icon(icon, null, Modifier.size(22.dp))
+                    }
+                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(note, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    val today = LocalDate.now()
+    val stats = remember(shelf.days, shelf.progress, shelf.books, shelf.prefs.speed, today) { Stats(shelf, today) }
+    stats.ends()?.let { Text("At ${span(stats.pace * 1000)} a day, all of it takes until ${far(it, today)}.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+}
+
+/** How many books [filter] has, and the time they take: what is left of those that are not finished, and all of those that are. Shows have no end, so they only count. */
+internal fun Shelf.glance(filter: Filter): Pair<Int, Long> = books.filter { of(it).let { p -> when (filter) { Filter.STARTED -> p.started; Filter.FINISHED -> p.finished; else -> p.heard == 0L && !p.finished } } }
+    .let { all -> all.size to all.filter { !it.isShow && it.length > 0 }.sumOf { if (filter == Filter.FINISHED) it.length else left(it) ?: 0 } }
+
+/** Of many hours nobody needs the minutes. */
+private fun hours(ms: Long) = if (ms < 36_000_000) span(ms) else "${(ms + 1_800_000) / 3_600_000} h"
+
+/** A day this month or next, and later only the month. */
+private fun far(day: LocalDate, today: LocalDate): String =
+    day.format(DateTimeFormatter.ofPattern(if (day < today.plusDays(45)) "MMMM d" else if (day.year == today.year) "MMMM" else "MMMM yyyy"))
+
 /** The first screenful rises into place. What a scroll brings is there at once. */
 @Composable
 private fun Modifier.first(index: Int) = if (index < 12) arriving(index) else this
@@ -360,7 +416,7 @@ private fun Line(pile: Pile, shelf: Shelf, numbered: Boolean, chosen: Boolean?, 
             Covers(pile, Modifier.size(64.dp), corner(18.dp), 4)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(label(pile, numbered), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val left = if (p.started && book.left(p.spot) != null) "${span(book.left(p.spot) ?: 0)} left" else if (p.finished) "Finished" else if (book.isShow) "${book.tracks.size} episodes" else span(book.length).takeIf { book.length > 0 }
+                val left = if (p.started && shelf.left(book) != null) "${span(shelf.left(book) ?: 0)} left" else if (p.finished) "Finished" else if (book.isShow) "${book.tracks.size} episodes" else span(book.length).takeIf { book.length > 0 }
                 Text(if (one) listOfNotNull(book.author.ifEmpty { null }, left).joinToString(" \u00B7 ").ifEmpty { book.origin.label } else about(pile, shelf), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val part = if (one) p.part(book) else 0f
                 if (part > 0f && part < 1f) LinearWavyProgressIndicator({ part }, Modifier.fillMaxWidth().padding(top = 8.dp), amplitude = { 0f })
