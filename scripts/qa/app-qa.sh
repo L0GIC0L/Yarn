@@ -286,6 +286,8 @@ tap "Listen"
 expect "Continue listening"
 shot listen
 tap "Library" --contains
+# The choice made for the folder above still holds.
+tap "All"
 expect "In hand" --contains
 shot library
 
