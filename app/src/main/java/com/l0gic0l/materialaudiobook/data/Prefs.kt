@@ -73,6 +73,8 @@ data class UiPrefs(
     val back: Int = 15,
     val forward: Int = 30,
     val speed: Float = 1f,
+    /** How many words a minute the person wants to hear of every book, or 0 to leave each at its speed. */
+    val pace: Int = 0,
     /** After a pause, playing starts a little earlier; the longer the pause, the earlier. */
     val smartRewind: Boolean = true,
     val rewind: Rewind = Rewind.USUAL,

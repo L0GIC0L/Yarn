@@ -14,11 +14,12 @@ CODE=com.l0gic0l.materialaudiobook
 . "$(dirname "$0")/lib.sh"
 
 # Writes $2 into the field $1, and looks whether it arrived: a busy emulator can lose the last letters. That is said, with what
-# Android has to say about it, and tried once more. Losing them twice is a failure.
+# Android has to say about it, and tried again. Right after its start an emulator can be busy with itself for minutes, so each
+# try waits longer. Losing them four times is a failure.
 type_in() {
   local try i
   tap "$1" --contains || return 1
-  for try in 1 2; do
+  for try in 1 2 3 4; do
     adb shell input text "${2// /%s}"
     sleep 1
     [ "$1" = Password ] && return 0 # Shown as dots.
@@ -27,7 +28,7 @@ type_in() {
     grep -iE "dropping event|dropped event|stale|input dispatching timed out" "$OUT/logcat.txt" | tail -n 5 | sed 's/^/     /'
     adb shell input keyevent 123 # To the end, and then away with it.
     adb shell input keyevent $(printf '67 %.0s' $(seq 1 ${#2}))
-    sleep 2
+    sleep $((try * 15))
   done
   picture "fail-$FAILS"
   fail "'$2' could not be written"
@@ -198,6 +199,12 @@ plays "a book of LibriVox"
 sleep 5
 shot player
 pause
+# No speech model is here, and that is said.
+tap "Speed: 1" --contains
+tap "Same pace in every book"
+expect "Yarn needs the speech model" --contains
+shot same-pace
+back
 tap "Close the player"
 back
 

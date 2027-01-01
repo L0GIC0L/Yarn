@@ -23,6 +23,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlin.math.roundToInt
 
 /** Everything the app knows. */
 data class Shelf(
@@ -38,8 +39,11 @@ data class Shelf(
     fun book(id: String?): Book? = books.firstOrNull { it.id == id }
     fun of(book: Book): Progress = progress[book.id] ?: Progress()
 
+    /** How fast to play a book with the progress [p]: at its own speed, or so that its reader keeps the pace the person likes. */
+    fun speedOf(p: Progress): Float = p.speed ?: if (prefs.pace > 0 && p.words > 0) ((prefs.pace.toFloat() / p.words * 20).roundToInt() / 20f).coerceIn(0.7f, 2.5f) else prefs.speed
+
     /** What is left of [book], in ms, by the clock of someone who listens at their speed, unless they want the length of the recording. */
-    fun left(book: Book): Long? = of(book).let { p -> book.left(p.spot)?.let { if (prefs.realTime) (it / (p.speed ?: prefs.speed)).toLong() else it } }
+    fun left(book: Book): Long? = of(book).let { p -> book.left(p.spot)?.let { if (prefs.realTime) (it / speedOf(p)).toLong() else it } }
 
     /** Books begun and not finished, the latest first. */
     val current: List<Book> get() = books.filter { of(it).started }.sortedByDescending { of(it).heard }

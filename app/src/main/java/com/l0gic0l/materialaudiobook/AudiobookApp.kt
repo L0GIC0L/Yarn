@@ -17,6 +17,7 @@ import com.l0gic0l.materialaudiobook.play.Player
 import com.l0gic0l.materialaudiobook.said.Scribe
 import com.l0gic0l.materialaudiobook.said.Teller
 import com.l0gic0l.materialaudiobook.said.Texts
+import com.l0gic0l.materialaudiobook.said.Pacer
 import com.l0gic0l.materialaudiobook.said.Voices
 import com.l0gic0l.materialaudiobook.source.Archive
 import com.l0gic0l.materialaudiobook.source.Device
@@ -36,6 +37,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -67,6 +69,17 @@ class AudiobookApp : Application(), SingletonImageLoader.Factory {
     val teller by lazy { Teller(library, scribe, tritomite, File(noBackupFilesDir, "stories")) }
     val stories by lazy { Stories(this) }
     val scribe by lazy { Scribe(library, player, voices, Texts(File(noBackupFilesDir, "words")), youtube, scope) }
+    /** Listens for the pace of a book that plays, where all of them are to have the same. */
+    val pacer by lazy {
+        Pacer(library, scribe, scribe::rest).also { p ->
+            scope.launch {
+                combine(library.state, player.now, voices.there) { s, n, _ -> n.book?.takeIf { id -> n.playing && s.prefs.pace > 0 && s.progress[id].let { it?.speed == null && (it?.words ?: 0) == 0 } } }.distinctUntilChanged().collectLatest { id ->
+                    val book = library.now.book(id) ?: return@collectLatest
+                    if (p.find(book, player.spot) != null) player.applySpeed()
+                }
+            }
+        }
+    }
     val writing by lazy { Writing(this) }
     val player by lazy {
         Player(this, library, http.client, youtube, sponsors, scope).also { p ->

@@ -131,6 +131,8 @@ data class Progress(
     val finished: Boolean = false,
     /** Its own speed, where it has one. */
     val speed: Float? = null,
+    /** How many words a minute its reader says, or 0 while nobody knows. */
+    val words: Int = 0,
     val bookmarks: List<Bookmark> = emptyList(),
     /** Where the person began to listen lately, the newest first. */
     val trail: List<Bookmark> = emptyList(),

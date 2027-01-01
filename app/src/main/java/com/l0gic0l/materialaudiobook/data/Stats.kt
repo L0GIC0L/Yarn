@@ -27,7 +27,7 @@ class Stats(private val shelf: Shelf, private val today: LocalDate) {
     fun ends(book: Book): LocalDate? {
         val p = shelf.of(book)
         if (pace < 60 || book.length == 0L || book.isShow || p.finished) return null
-        val left = (book.length - book.elapsed(p.spot)) / 1000.0 / (p.speed ?: shelf.prefs.speed)
+        val left = (book.length - book.elapsed(p.spot)) / 1000.0 / shelf.speedOf(p)
         return today.plusDays(ceil(left / pace).toLong().coerceIn(0, 3650))
     }
 
@@ -35,7 +35,7 @@ class Stats(private val shelf: Shelf, private val today: LocalDate) {
     fun ends(): LocalDate? {
         val open = shelf.books.filter { !it.isShow && it.length > 0 && !shelf.of(it).finished }
         if (pace < 60 || open.isEmpty()) return null
-        val left = open.sumOf { b -> shelf.of(b).let { p -> (b.length - b.elapsed(p.spot)) / 1000.0 / (p.speed ?: shelf.prefs.speed) } }
+        val left = open.sumOf { b -> shelf.of(b).let { p -> (b.length - b.elapsed(p.spot)) / 1000.0 / shelf.speedOf(p) } }
         return today.plusDays(ceil(left / pace).toLong().coerceIn(0, 36500))
     }
 }

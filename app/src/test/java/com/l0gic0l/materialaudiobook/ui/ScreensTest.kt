@@ -1,5 +1,7 @@
 package com.l0gic0l.materialaudiobook.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.assertIsDisplayed
 import android.app.Application
@@ -152,6 +154,29 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Speed: 1\u00D7").performClick(); shot("speed")
         assertEquals("pride", model.player.now.value.book)
         assertEquals(Spot(17, 312_000), model.player.spot)
+    }
+
+    @Test fun `the same pace in every book`() {
+        fill()
+        val b = model.library.now.book("pride")!!
+        val texts = model.app.scribe.texts
+        texts.drop(b.id)
+        model.library.progress("pride") { copy(speed = 1.2f) }
+        model.library.progress("time") { copy(words = 120) }
+        rule.runOnUiThread { model.player.open(b, play = false) }
+        rule.setContent { val now by model.player.now.collectAsState(); AudiobookTheme(model.library.now.prefs) { Surface { PanelPage(Panel.SPEED, model, b, Spot(17, 312_000), now) { } } } }
+        fun tap() = rule.onNodeWithText("Same pace in every book").performClick()
+        fun settle(words: String) = rule.waitUntil(20_000) { rule.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        tap(); settle("Yarn needs the speech model for that")
+        assertEquals(0, model.library.now.prefs.pace)
+        texts.add(b.id, b.tracks[3].url, com.l0gic0l.materialaudiobook.said.Piece(0, 150_000, List(300) { "word" }, List(300) { it * 400L }))
+        tap(); settle("180 words a minute, where this reader says 150")
+        shot("same_pace")
+        val s = model.library.now
+        assertEquals(1.2f, s.speedOf(s.of(b)), 0.001f); assertEquals(1.5f, s.speedOf(s.progress["time"]!!), 0.001f)
+        tap(); settle("The others follow this one: 180 words a minute")
+        assertEquals(0, model.library.now.prefs.pace); assertEquals(1.2f, model.library.now.of(b).speed)
+        texts.drop(b.id)
     }
 
     private fun talk() {

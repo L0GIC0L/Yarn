@@ -310,8 +310,9 @@ class Player(private val context: Context, private val library: Library, client:
         }
     }
 
-    private fun applySpeed() {
-        val speed = book?.let { library.now.of(it).speed } ?: library.now.prefs.speed
+    /** Takes the speed of the book that plays from the shelf again. */
+    fun applySpeed() {
+        val speed = library.now.let { s -> book?.let { s.speedOf(s.of(it)) } ?: s.prefs.speed }
         if (exo.playbackParameters.speed != speed) exo.playbackParameters = PlaybackParameters(speed)
     }
 

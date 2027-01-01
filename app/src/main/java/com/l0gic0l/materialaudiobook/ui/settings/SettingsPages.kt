@@ -85,6 +85,7 @@ internal fun settingsPages(shelf: Shelf, model: AppModel, act: SettingsActions, 
                 pick("Skip back", "Seconds for one press", Icons.Rounded.FastRewind, listOf(5, 10, 15, 30, 60), p.back, { "$it s" }) { copy(back = it) }
                 pick("Skip forward", "Seconds for one press", Icons.Rounded.FastForward, listOf(10, 15, 30, 60, 90), p.forward, { "$it s" }) { copy(forward = it) }
                 pick("Speed of new books", "Each book can have its own", Icons.Rounded.Speed, listOf(1f, 1.2f, 1.5f, 1.8f, 2f), p.speed, ::times) { copy(speed = it) }
+                pick("Same pace in every book", "In words a minute. Yarn listens to each reader for a moment and sets the speed to fit", Icons.Rounded.Straighten, (listOf(0, 130, 145, 160, 175, 190, 210, 230, 250) + p.pace).distinct().sorted(), p.pace, { if (it == 0) "Off" else "$it" }) { copy(pace = it) }
             },
             group("Pauses") {
                 switch("Rewind after a pause", "The longer the pause, the further back", Icons.Rounded.Replay, p.smartRewind) { copy(smartRewind = it) }

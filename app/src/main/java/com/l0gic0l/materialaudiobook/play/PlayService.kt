@@ -44,6 +44,8 @@ class PlayService : MediaLibraryService() {
             .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader.Builder(this).setDataSourceFactory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(app.http.client))).build()))
             .setMediaButtonPreferences(buttons(app.player.now.value.speed)).build()
         watch()
+        // It begins to listen for the pace of what plays.
+        app.pacer
     }
 
     private fun buttons(speed: Float): List<CommandButton> {
