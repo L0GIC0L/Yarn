@@ -246,7 +246,8 @@ folder() {
   tap "Downloads and storage"
   scroll_to "Download folder"
   tap "Download folder"
-  sleep 3
+  # Android's own window moves for a while, and can't be read until it is still.
+  sleep 8
   shot folder-picker
   scroll_to "Audiobooks"
   tap "Audiobooks"
@@ -258,6 +259,8 @@ folder() {
   shot folder-set
   # Settings has a page of that name too, and the tab is below it.
   tap "Library" --bottom
+  # Without the three cards on top the book is clear of the small player, which has its name too, also on a small screen.
+  tap "In hand" --contains
   tap "Emma" --contains
   scroll_to "Download"
   tap "Download"
